@@ -1,0 +1,42 @@
+# Documentação — AgroGestor
+
+Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qualquer coisa.
+
+| # | Documento | Conteúdo | Status |
+|---|---|---|---|
+| — | `00-visao-produto.md` | Problema, ICP, personas, JTBD, métricas, modelo de negócio | ✅ |
+| — | `01-arquitetura.md` | Contexto, containers, stack, multi-tenancy, camadas, ambientes | ✅ |
+| — | `02-dominio.md` | Contextos, agregados, invariantes, eventos, entidades por release | ✅ |
+| — | `03-sync-offline.md` | Protocolo de sync, outbox, conflitos, bootstrap, testes de caos | ✅ |
+| — | `04-seguranca-lgpd.md` | Modelo de ameaças, RLS, LGPD, auditoria, resposta a incidente | ✅ |
+| — | `05-ux-design-system.md` | Tokens, componentes, fluxos, acessibilidade, offline na UI | ✅ |
+| — | `06-api.md` | Contratos REST/sync, erros, idempotência, limites | ✅ |
+| — | `07-qa.md` | Pirâmide de testes, matriz RLS, E2E, gates de CI | ✅ |
+| — | `08-devops.md` | Ambientes, CI/CD, migrações, observabilidade, custos, runbooks | ✅ |
+| — | `09-roadmap.md` | R0–R7, critérios de saída, portões de decisão | ✅ |
+| — | `10-backlog-r0-r1.md` | Épicos e histórias do R0/R1 com critérios de aceite | ✅ |
+| — | `11-backlog-r2-r4.md` | Épicos e histórias de agricultura, pecuária, financeiro e gestão | ✅ |
+| — | `12-plano-implementacao-r0.md` | Ordem de execução, arquivos, aceite e riscos do R0 | ✅ |
+| — | `glossario.md` | Vocabulário do campo (fonte para UI) | ✅ |
+| — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | ✅ |
+| — | `adr/` | Decisões arquiteturais registradas | ✅ |
+| — | `db/0001_r0.sql` | Migration canônica do R0 (schema + RLS + auditoria) | ✅ |
+| — | `db/0002_r1.sql` | Migration canônica do R1 (núcleo offline) | ✅ |
+
+## Convenções
+
+1. **Documento não é código.** Decisão nova = ADR novo; não reescreva ADR aceito.
+2. **Status:** ✅ pronto · 🚧 em escrita · ⏳ planejado.
+3. **Idioma:** português do Brasil, técnico e direto.
+4. **Rastreabilidade:** toda história referencia release; todo release referencia critério de saída.
+5. **Nada de dado inventado.** Número sem fonte é marcado como hipótese.
+6. **Nunca exclua documento.** Marque como obsoleto e aponte o substituto.
+
+## Ordem de leitura por papel
+
+- **Produto:** 00 → 09 → 10 → glossário → pesquisa de mercado
+- **Backend:** 01 → 02 → 06 → db/ → 04 → 07
+- **Frontend:** 05 → 00 → 02 → glossário → 10
+- **Offline:** 03 → 01 → ADR 0002/0004/0005 → 07
+- **QA/Segurança:** 04 → 07 → db/ → 03
+- **DevOps:** 08 → 01 → 04
