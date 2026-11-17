@@ -127,7 +127,7 @@ interface SyncMeta {
 
 ## 4. Contrato de PUSH
 
-`POST /api/sync/push` · `Content-Type: application/json` · `Content-Encoding: gzip`
+`POST /api/v1/sync/push` · `Content-Type: application/json` · `Content-Encoding: gzip`
 Cabeçalhos: `X-Device-Id` (obrigatório), `X-Client-Version`, `X-Sync-Protocol: 1`.
 
 ### 4.1 Requisição
@@ -204,7 +204,7 @@ Erros **por item** nunca abortam o lote: um `conflict` não impede os outros 49.
 
 ## 5. Contrato de PULL
 
-`GET /api/sync/pull?since=<seq>&limit=500&farm_id=<uuid?>`
+`GET /api/v1/sync/pull?since=<seq>&limit=500&farm_id=<uuid?>`
 
 ### 5.1 Cursor
 
@@ -258,12 +258,14 @@ Chave: `(org_id, client_mutation_id)`, PK composta de `idempotency_key`.
 
 | Coluna | Uso |
 |---|---|
-| `org_id`, `client_mutation_id` | PK; escopo impede colisão entre tenants |
-| `entity`, `entity_id`, `op` | auditoria do que foi aplicado |
-| `payload_hash` | SHA-256 do payload canônico; detecta reuso indevido |
-| `status`, `http_status` | `applied` \| `conflict` \| `rejected` + código original |
-| `result` | JSON exato da primeira resposta (item) |
-| `created_at`, `expires_at` | retenção de 180 dias |
+| `org_id`, `key` | PK; `key` = `client_mutation_id` da mutação |
+| `endpoint` | rota que originou a mutação (`sync.push`) |
+| `request_hash` | SHA-256 do payload canônico; detecta reuso indevido |
+| `status_code` | código HTTP da primeira resposta |
+| `response` | JSON exato da primeira resposta (item) |
+| `created_at`, `expires_at` | retenção de 7 dias |
+
+A unicidade `(org_id, client_mutation_id)` **na própria entidade** (pesagem, movimento, operação) é o backstop para filas offline muito antigas, quando a chave de idempotência já expirou.
 
 **Retry após timeout de resposta** (o caso comum em 3G rural):
 
@@ -276,7 +278,7 @@ cliente                      servidor
    |<-- 207, tudo "duplicate" ---|  devolve result gravado; não reaplica
 ```
 
-Sem a tabela, o reenvio criaria pesagem duplicada — inaceitável, porque pesagem duplicada distorce GMD e arroba. Colisão com `payload_hash` diferente → `409 IDEMPOTENCY_KEY_REUSED` (bug do cliente). A chave é gravada **na mesma transação** da aplicação do fato: antes criaria chave órfã, depois duplicaria em falha.
+Sem a tabela, o reenvio criaria pesagem duplicada — inaceitável, porque pesagem duplicada distorce GMD e arroba. Colisão com `request_hash` diferente → `409 IDEMPOTENCY_KEY_REUSED` (bug do cliente). A chave é gravada **na mesma transação** da aplicação do fato: antes criaria chave órfã, depois duplicaria em falha.
 
 ## 7. Classificação e resolução de conflitos
 
@@ -364,7 +366,7 @@ Fotos não entram no pacote. `bootstrap_manifest` guarda `farm_id`, `manifest_ve
 
 ```
 1. login → escolhe org → escolhe fazenda
-2. GET /api/sync/bootstrap?farm_id&manifest_version=0
+2. GET /api/v1/sync/bootstrap?farm_id&manifest_version=0
 3. grava espelhos em UMA transação Dexie
 4. sync_meta.last_sync_seq = manifest.last_seq  → banner "Pronto para usar sem sinal"
 5. pull incremental a partir de last_seq

@@ -201,7 +201,7 @@ Regras: toda entrega de R2+ entra atrás de flag; flag tem dono e data de remoç
 **Logs estruturados (JSON, stdout)** — campos obrigatórios:
 
 ```json
-{"ts":"2026-11-17T12:00:00.000Z","level":"info","msg":"sync.push","request_id":"...","trace_id":"...","org_id":"...","user_id":"...","route":"/api/sync/push","status":200,"dur_ms":142,"mutations":50,"conflicts":0}
+{"ts":"2026-11-17T12:00:00.000Z","level":"info","msg":"sync.push","request_id":"...","trace_id":"...","org_id":"...","user_id":"...","route":"/api/v1/sync/push","status":200,"dur_ms":142,"mutations":50,"conflicts":0}
 ```
 
 - `request_id` gerado na borda e devolvido no header `x-request-id`; `trace_id` no padrão W3C (`traceparent`), propagado para Postgres via `application_name`/comentário de query quando útil.

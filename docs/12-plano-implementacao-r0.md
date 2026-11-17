@@ -65,7 +65,7 @@ Arquivos: `lib/password.ts`, `lib/session.ts`, `lib/auth.ts`, `app/actions/auth.
 Aceite:
 - Cadastro cria `app_user`, `organization` (trial), `membership` owner e fazenda inicial na mesma transação.
 - Senha ≥ 8, e-mail único (case-insensitive), erro genérico no login.
-- Cookie httpOnly, `sameSite=lax`, `secure` em produção; sessão de 30 dias.
+- Cookie httpOnly, `sameSite=lax`, `secure` em produção; 14 dias de inatividade e 30 dias absolutos.
 - Logout apaga a sessão no banco (não só o cookie).
 - Rota protegida sem cookie → `/login?next=...`; sessão inválida → login.
 

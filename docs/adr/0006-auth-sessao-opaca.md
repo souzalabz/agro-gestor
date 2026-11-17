@@ -9,7 +9,7 @@ O R0 precisa de autenticação funcionando sem depender de provedor externo, car
 ## Decisão
 1. Senha com **scrypt** (salt único por usuário, parâmetros embutidos no hash).
 2. Sessão **opaca** de 32 bytes aleatórios; o banco guarda apenas SHA-256.
-3. Cookie `httpOnly`, `secure` em produção, `sameSite=lax`, validade de 30 dias com renovação deslizante.
+3. Cookie `ag_session` (prefixo `__Host-` em produção), `httpOnly`, `secure`, `sameSite=lax`; 14 dias de inatividade e 30 dias absolutos.
 4. Logout revoga a linha da sessão; troca de senha revoga todas as sessões do usuário.
 5. Sem OAuth, sem magic link e sem MFA no R0.
 

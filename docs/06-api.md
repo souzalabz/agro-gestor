@@ -57,10 +57,10 @@ Regra: **404 em vez de 403** para recurso de outro tenant, evitando enumeração
 | Login | server action | `/login` |
 | Logout | server action | `POST` interno |
 | Aceite de convite | server action | `/convite/[token]` |
-| Sessão | cookie `agro_session` | — |
+| Sessão | cookie `ag_session` (`__Host-ag_session` em produção) | — |
 
 - Token opaco de 32 bytes; banco guarda SHA-256.
-- Expiração absoluta: 30 dias. Renovação deslizante a cada uso (máx. 30 dias a partir da última atividade).
+- Expiração absoluta: 30 dias; inatividade: 14 dias (renovação a cada uso).
 - CSRF: `sameSite=lax` + verificação de `Origin` em mutações sensíveis; server actions já exigem mesma origem.
 - Limite de login: 10 tentativas por e-mail + IP por 15 min (R1).
 
@@ -128,6 +128,10 @@ Regras: lote máximo 50 mutações ou 512 KB; ordem preservada por entidade; fal
 - `since=0` = full resync.
 - Cursor expirado (> 90 dias) retorna `410 GONE` → cliente zera e faz full resync.
 - Filtro por fazenda respeita `membership_farm`.
+
+### `GET /api/v1/sync/bootstrap?farm_id=...&manifest_version=0`
+
+Pacote offline inicial (ver `03-sync-offline.md` §9): manifesto com versões, `last_seq` e páginas de cadastros por entidade. Re-baixável e idempotente.
 
 ## 7. Endpoints administrativos (internos)
 
