@@ -15,7 +15,7 @@ Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qu
 | — | `08-devops.md` | Ambientes, CI/CD, migrações, observabilidade, custos, runbooks | ✅ |
 | — | `09-roadmap.md` | R0–R7, critérios de saída, portões de decisão | ✅ |
 | — | `10-backlog-r0-r1.md` | Épicos e histórias do R0/R1 com critérios de aceite | ✅ |
-| — | `11-backlog-r2-r4.md` | Épicos e histórias de agricultura, pecuária, financeiro e gestão | 🚧 |
+| — | `11-backlog-r2-r4.md` | Épicos e histórias de agricultura, pecuária, financeiro e gestão | ✅ |
 | — | `12-plano-implementacao-r0.md` | Ordem de execução, arquivos, aceite e riscos do R0 | ✅ |
 | — | `13-decisoes-abertas.md` | Perguntas pendentes, recomendações e prazos | ✅ |
 | — | `glossario.md` | Vocabulário do campo (fonte para UI) | ✅ |
