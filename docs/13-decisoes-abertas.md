@@ -29,7 +29,7 @@
 | # | Pergunta | Opções | Recomendação |
 |---|---|---|---|
 | D12 | Unidade de cobrança | por fazenda / hectare / usuário / módulo | **Por fazenda + faixa de hectares**; usuários ilimitados |
-| D13 | Preço inicial | R$149 / R$249 / R$399 | **R$249/mês** para mista até 1.000 ha; validar com 5 design partners |
+| D13 | Preço inicial | R$149 / R$249 / R$399 | **R$399/mês** (R$4.788/ano) para mista até 1.000 ha; R$699 acima. Referência: upCampo cobra a partir de R$15 mil/ano e o mercado tem espaço entre R$5 mil e R$15 mil/ano (`pesquisa-mercado.md` §6). Validar com 5 design partners |
 | D14 | Duração do trial | 7 / 14 / 30 dias | **14 dias** com onboarding assistido |
 | D15 | Trial exige cartão? | sim / não | **Não**; cartão só na conversão |
 | D16 | Contador paga? | sim / cortesia / não tem acesso | **Cortesia read-only** por 12 meses |
