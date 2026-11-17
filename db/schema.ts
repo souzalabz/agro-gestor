@@ -1,0 +1,222 @@
+import {
+  bigint,
+  boolean,
+  char,
+  integer,
+  jsonb,
+  numeric,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+export const orgStatus = pgEnum("org_status", [
+  "trial",
+  "active",
+  "past_due",
+  "canceled",
+  "suspended",
+]);
+
+export const membershipRole = pgEnum("membership_role", [
+  "owner",
+  "admin",
+  "manager",
+  "agronomist",
+  "field_worker",
+  "finance",
+  "readonly",
+]);
+
+export const membershipStatus = pgEnum("membership_status", [
+  "invited",
+  "active",
+  "suspended",
+  "removed",
+]);
+
+export const invitationStatus = pgEnum("invitation_status", [
+  "pending",
+  "accepted",
+  "revoked",
+  "expired",
+]);
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+};
+
+export const plan = pgTable("plan", {
+  code: text("code").primaryKey(),
+  name: text("name").notNull(),
+  limits: jsonb("limits").$type<Record<string, unknown>>().notNull().default({}),
+  priceCents: integer("price_cents").notNull().default(0),
+  currency: char("currency", { length: 3 }).notNull().default("BRL"),
+  billingInterval: text("billing_interval").notNull().default("month"),
+  isActive: boolean("is_active").notNull().default(true),
+  ...timestamps,
+});
+
+export const appUser = pgTable("app_user", {
+  id: uuid("id").primaryKey(),
+  email: text("email").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  fullName: text("full_name").notNull().default(""),
+  phone: text("phone"),
+  locale: text("locale").notNull().default("pt-BR"),
+  avatarUrl: text("avatar_url"),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  ...timestamps,
+});
+
+export const organization = pgTable("organization", {
+  id: uuid("id").primaryKey(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull(),
+  planCode: text("plan_code")
+    .notNull()
+    .references(() => plan.code),
+  status: orgStatus("status").notNull().default("trial"),
+  billingEmail: text("billing_email"),
+  trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
+  settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const farm = pgTable("farm", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id")
+    .notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  code: text("code"),
+  timezone: text("timezone").notNull().default("America/Sao_Paulo"),
+  country: char("country", { length: 2 }).notNull().default("BR"),
+  state: text("state"),
+  city: text("city"),
+  latitude: numeric("latitude", { precision: 9, scale: 6 }),
+  longitude: numeric("longitude", { precision: 9, scale: 6 }),
+  totalAreaHa: numeric("total_area_ha", { precision: 12, scale: 2 }),
+  notes: text("notes"),
+  rowVersion: bigint("row_version", { mode: "number" }).notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const session = pgTable("session", {
+  id: uuid("id").primaryKey(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => appUser.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull(),
+  activeOrgId: uuid("active_org_id"),
+  userAgent: text("user_agent"),
+  ip: text("ip"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+export const membership = pgTable("membership", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id")
+    .notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => appUser.id, { onDelete: "cascade" }),
+  role: membershipRole("role").notNull(),
+  status: membershipStatus("status").notNull().default("active"),
+  invitedBy: uuid("invited_by"),
+  joinedAt: timestamp("joined_at", { withTimezone: true }),
+  rowVersion: bigint("row_version", { mode: "number" }).notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const membershipFarm = pgTable("membership_farm", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  membershipId: uuid("membership_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const invitation = pgTable("invitation", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id")
+    .notNull()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  role: membershipRole("role").notNull(),
+  tokenHash: text("token_hash").notNull(),
+  status: invitationStatus("status").notNull().default("pending"),
+  invitedBy: uuid("invited_by").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+  acceptedBy: uuid("accepted_by"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const invitationFarm = pgTable("invitation_farm", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  invitationId: uuid("invitation_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+});
+
+export const auditLog = pgTable("audit_log", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  orgId: uuid("org_id"),
+  actorUserId: uuid("actor_user_id"),
+  tableName: text("table_name").notNull(),
+  rowId: uuid("row_id"),
+  action: char("action", { length: 1 }).notNull(),
+  before: jsonb("before"),
+  after: jsonb("after"),
+  occurredAt: timestamp("occurred_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export type UserRow = typeof appUser.$inferSelect;
+export type OrganizationRow = typeof organization.$inferSelect;
+export type FarmRow = typeof farm.$inferSelect;
+export type MembershipRow = typeof membership.$inferSelect;
+export type InvitationRow = typeof invitation.$inferSelect;
+export type SessionRow = typeof session.$inferSelect;
+export type Role = (typeof membershipRole.enumValues)[number];

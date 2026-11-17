@@ -1,0 +1,112 @@
+import { sql } from "drizzle-orm";
+import { drizzle as drizzlePglite, type PgliteDatabase } from "drizzle-orm/pglite";
+import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
+import { PGlite } from "@electric-sql/pglite";
+import { Pool } from "pg";
+import * as schema from "./schema";
+
+/**
+ * Runtime do banco.
+ *
+ * - Desenvolvimento/teste: PGlite (Postgres em WASM), sem Docker.
+ * - Produção: Postgres via DATABASE_URL.
+ *
+ * A conexão administrativa deve ser membro de `app_client` para que
+ * `asUser()` consiga trocar de papel. Em produção, o role de conexão
+ * precisa de BYPASSRLS (app_service) ou ser membro de app_client.
+ */
+export type Db = PgliteDatabase<typeof schema>;
+
+export interface RawClient {
+  exec(script: string): Promise<void>;
+  query<T = Record<string, unknown>>(
+    script: string,
+    params?: unknown[],
+  ): Promise<T[]>;
+  close(): Promise<void>;
+}
+
+interface Runtime {
+  db: Db;
+  raw: RawClient;
+}
+
+const globalRef = globalThis as typeof globalThis & {
+  __agroRuntime?: Runtime;
+};
+
+function createPglite(): Runtime {
+  const client = new PGlite(process.env.PGLITE_DIR ?? ".pglite");
+  const database = drizzlePglite(client, { schema });
+
+  return {
+    db: database,
+    raw: {
+      exec: async (script) => {
+        await client.exec(script);
+      },
+      query: async <T,>(script: string, params?: unknown[]) => {
+        const result = await client.query(script, params);
+        return result.rows as T[];
+      },
+      close: () => client.close(),
+    },
+  };
+}
+
+function createPostgres(): Runtime {
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+
+  return {
+    db: drizzlePg(pool, { schema }) as unknown as Db,
+    raw: {
+      exec: async (script) => {
+        await pool.query(script);
+      },
+      query: async <T,>(script: string, params?: unknown[]) => {
+        const result = await pool.query(script, params as unknown[]);
+        return result.rows as T[];
+      },
+      close: () => pool.end(),
+    },
+  };
+}
+
+export function getRuntime(): Runtime {
+  globalRef.__agroRuntime ??= process.env.DATABASE_URL
+    ? createPostgres()
+    : createPglite();
+  return globalRef.__agroRuntime;
+}
+
+export function getDb(): Db {
+  return getRuntime().db;
+}
+
+export function getRaw(): RawClient {
+  return getRuntime().raw;
+}
+
+/**
+ * Executa um bloco como usuário autenticado, com RLS ativa.
+ * Sem `app.user_id`, todas as políticas negam acesso.
+ */
+export async function asUser<T>(
+  userId: string,
+  fn: (db: Db) => Promise<T>,
+): Promise<T> {
+  return getDb().transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
+    await tx.execute(sql.raw("set local role app_client"));
+    // tx expõe a mesma API de query do Db; o cast evita duplicar tipos do driver.
+    return fn(tx as unknown as Db);
+  });
+}
+
+export async function closeDb(): Promise<void> {
+  const runtime = globalRef.__agroRuntime;
+  if (runtime) {
+    await runtime.raw.close();
+    delete globalRef.__agroRuntime;
+  }
+}

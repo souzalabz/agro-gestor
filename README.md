@@ -2,7 +2,7 @@
 
 Gestão de fazenda **mista** (agricultura + pecuária) para o produtor brasileiro. Web (PWA), **offline-first**, multi-tenant.
 
-> **Status:** arquitetura do R0 concluída; implementação da fundação em andamento.
+> **Status:** R0 funcional — cadastro, login, organização, fazendas, equipe com convites, auditoria e RLS ativa.
 > Nome de trabalho — identidade visual ainda não definida.
 
 ## O produto em uma frase
@@ -61,8 +61,32 @@ npm run db:seed              # organização de demonstração
 npm run dev
 ```
 
-> Os comandos de banco entram junto com a implementação do R0. O SQL canônico já está em
-> [`docs/db/0001_r0.sql`](docs/db/0001_r0.sql) e [`docs/db/0002_r1.sql`](docs/db/0002_r1.sql).
+Abra `http://localhost:3000`. Credenciais do seed:
+
+| Perfil | E-mail | Senha | Acesso |
+|---|---|---|---|
+| Proprietário | `demo@agrogestor.app` | `demo12345` | todas as fazendas |
+| Trabalhador de campo | `capataz@agrogestor.app` | `campo12345` | somente a Sede |
+
+Verificações:
+
+```bash
+npm test          # hash de senha, sessão
+npm run db:verify # migrations + isolamento RLS em Postgres (PGlite)
+npm run build
+```
+
+O banco local fica em `.pglite/` (ignorado pelo git). Para usar Postgres, defina `DATABASE_URL`.
+
+## O que já funciona no R0
+
+- Cadastro cria usuário, organização em avaliação, vínculo de proprietário e fazenda inicial.
+- Login/logout com sessão opaca (cookie httpOnly), expiração por inatividade e revogação.
+- Organização com convite por link (7 dias), aceite e troca de papel.
+- Escopo por fazenda no banco (RLS): o trabalhador de campo vê apenas a Sede.
+- Fazendas: criação, edição com controle de versão e arquivamento (soft delete).
+- Auditoria append-only visível para proprietário e administrador.
+- Painel com indicadores, checklist de ativação e atividade recente.
 
 ## Documentação
 
