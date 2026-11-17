@@ -123,7 +123,6 @@
 
 **UI deve usar:** talhão, pasto, lote, safra, pesagem, carência, saldo, custo por hectare, custo por arroba, GTA, brinco.
 **UI deve evitar:** entidade, registro, recurso, CRUD, payload, "item", "animal ID", "update".
-
 **Fontes legais verificadas (17/11/2026):**
 - GTA — MAPA: https://www.gov.br/agricultura/pt-br/assuntos/sanidade-animal-e-vegetal/saude-animal/cgtqa/t_nacional/gta
 - PNIB — Portaria SDA/MAPA nº 1.331, de 21/07/2025: https://www.in.gov.br/en/web/dou/-/portaria-sda/mapa-n-1.331-de-21-de-julho-de-2025-643581903

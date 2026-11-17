@@ -19,7 +19,7 @@ Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qu
 | — | `12-plano-implementacao-r0.md` | Ordem de execução, arquivos, aceite e riscos do R0 | ✅ |
 | — | `13-decisoes-abertas.md` | Perguntas pendentes, recomendações e prazos | ✅ |
 | — | `glossario.md` | Vocabulário do campo (fonte para UI) | ✅ |
-| — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | 🚧 |
+| — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | ✅ |
 | — | `adr/` | Decisões arquiteturais registradas | ✅ |
 | — | `db/0001_r0.sql` | Migration canônica do R0 (schema + RLS + auditoria) | ✅ |
 | — | `db/0002_r1.sql` | Migration canônica do R1 (núcleo offline) | ✅ |
