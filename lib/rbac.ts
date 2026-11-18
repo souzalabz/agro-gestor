@@ -45,6 +45,15 @@ export function canManageInventory(role: Role): boolean {
   return role === "owner" || role === "admin" || role === "manager";
 }
 
+export function canManageAgriculture(role: Role): boolean {
+  return (
+    role === "owner" ||
+    role === "admin" ||
+    role === "manager" ||
+    role === "agronomist"
+  );
+}
+
 export function isPrivileged(role: Role): boolean {
   return role === "owner" || role === "admin";
 }

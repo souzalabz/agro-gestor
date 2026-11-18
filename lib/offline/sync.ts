@@ -342,6 +342,96 @@ export async function recordWarehouse(input: {
   return id;
 }
 
+export async function recordField(input: {
+  farmId: string;
+  name: string;
+  areaHa: number;
+  notes?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const name = input.name.trim();
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "field",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      name,
+      area_ha: input.areaHa,
+      ...(input.notes ? { notes: input.notes } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.fields, db.outbox, async () => {
+    await db.fields.put({
+      id,
+      farm_id: input.farmId,
+      name,
+      area_ha: String(input.areaHa),
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+export async function recordFieldOperation(input: {
+  farmId: string;
+  fieldId: string;
+  kind: string;
+  areaHa?: number | null;
+  notes?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const startedAt = new Date().toISOString();
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "field_operation",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      field_id: input.fieldId,
+      kind: input.kind,
+      started_at: startedAt,
+      ...(input.areaHa ? { area_ha: input.areaHa } : {}),
+      ...(input.notes ? { notes: input.notes } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.operations, db.outbox, async () => {
+    await db.operations.put({
+      id,
+      farm_id: input.farmId,
+      field_id: input.fieldId,
+      kind: input.kind,
+      area_ha: input.areaHa ? String(input.areaHa) : null,
+      started_at: startedAt,
+      notes: input.notes ?? null,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
 export async function recordStockMovement(input: {
   farmId: string;
   warehouseId: string;
@@ -516,6 +606,7 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
             id: change.id,
             farm_id: asText(row?.farm_id),
             name: asText(row?.name),
+            area_ha: asNullableText(row?.area_ha),
           });
         }
         break;
@@ -623,6 +714,21 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
             quantity: asText(row?.quantity),
             occurred_at: asText(row?.occurred_at),
             reason: asNullableText(row?.reason),
+          });
+        }
+        break;
+      case "field_operation":
+        if (deleted) {
+          await db.operations.delete(change.id);
+        } else {
+          await db.operations.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            field_id: asText(row?.field_id),
+            kind: asText(row?.kind),
+            area_ha: asNullableText(row?.area_ha),
+            started_at: asText(row?.started_at) || asText(row?.created_at),
+            notes: asNullableText(row?.notes),
           });
         }
         break;
@@ -738,6 +844,7 @@ export async function clearOfflineData(): Promise<void> {
       db.items.clear(),
       db.warehouses.clear(),
       db.stockMovements.clear(),
+      db.operations.clear(),
       db.notes.clear(),
       db.outbox.clear(),
       db.meta.clear(),
@@ -759,6 +866,7 @@ export async function resetLocalData(): Promise<SyncSnapshot> {
     db.items.clear(),
     db.warehouses.clear(),
     db.stockMovements.clear(),
+    db.operations.clear(),
     db.notes.clear(),
   ]);
   await db.meta.put({ key: "lastSeq", value: "0" });

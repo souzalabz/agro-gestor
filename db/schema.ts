@@ -443,3 +443,83 @@ export const stockMovement = pgTable("stock_movement", {
     .notNull()
     .defaultNow(),
 });
+
+export const fieldStatus = pgEnum("field_status", [
+  "active",
+  "fallow",
+  "retired",
+]);
+
+export const irrigationKind = pgEnum("irrigation_kind", [
+  "none",
+  "pivot",
+  "drip",
+  "sprinkler",
+  "flood",
+]);
+
+export const operationKind = pgEnum("operation_kind", [
+  "soil_prep",
+  "planting",
+  "spraying",
+  "fertilizing",
+  "harvest",
+  "other",
+]);
+
+export const operationStatus = pgEnum("operation_status", [
+  "planned",
+  "in_progress",
+  "done",
+  "canceled",
+]);
+
+export const field = pgTable("field", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  name: text("name").notNull(),
+  code: text("code"),
+  areaHa: numeric("area_ha", { precision: 10, scale: 2 }).notNull(),
+  boundary: jsonb("boundary"),
+  soilType: text("soil_type"),
+  irrigation: irrigationKind("irrigation").notNull().default("none"),
+  status: fieldStatus("status").notNull().default("active"),
+  notes: text("notes"),
+  rowVersion: bigint("row_version", { mode: "number" }).notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const fieldOperation = pgTable("field_operation", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  fieldId: uuid("field_id").notNull(),
+  seasonId: uuid("season_id"),
+  kind: operationKind("kind").notNull(),
+  status: operationStatus("status").notNull().default("planned"),
+  plannedAt: timestamp("planned_at", { withTimezone: true }),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  areaHa: numeric("area_ha", { precision: 10, scale: 2 }),
+  equipment: text("equipment"),
+  operatorUserId: uuid("operator_user_id"),
+  notes: text("notes"),
+  deviceId: uuid("device_id"),
+  clientMutationId: uuid("client_mutation_id").notNull(),
+  rowVersion: bigint("row_version", { mode: "number" }).notNull().default(1),
+  createdBy: uuid("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});

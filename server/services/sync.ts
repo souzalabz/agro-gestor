@@ -5,7 +5,9 @@ import { asUser } from "@/db/pg";
 import {
   animal,
   changeLog,
+  field,
   fieldNote,
+  fieldOperation,
   item,
   lot,
   lotMembership,
@@ -96,6 +98,32 @@ const stockMovementPayloadSchema = z.object({
   reason: z.string().max(200).nullish(),
 });
 
+const fieldPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  name: z.string().trim().min(1).max(120),
+  area_ha: z.coerce.number().positive().max(1_000_000),
+  notes: z.string().max(2000).nullish(),
+});
+
+const fieldOperationPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  field_id: z.string().uuid(),
+  kind: z.enum([
+    "soil_prep",
+    "planting",
+    "spraying",
+    "fertilizing",
+    "harvest",
+    "other",
+  ]),
+  started_at: z.coerce.date().optional(),
+  area_ha: z.coerce.number().positive().max(1_000_000).optional(),
+  equipment: z.string().max(120).nullish(),
+  notes: z.string().max(2000).nullish(),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
   entity: z.enum([
@@ -107,6 +135,8 @@ export const mutationSchema = z.object({
     "item",
     "warehouse",
     "stock_movement",
+    "field",
+    "field_operation",
   ]),
   op: z.literal("insert"),
   payload: z.unknown(),
@@ -578,6 +608,97 @@ async function insertStockMovement(
   };
 }
 
+async function insertField(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = fieldPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(field)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        name: payload.name,
+        areaHa: String(payload.area_ha),
+        notes: payload.notes ?? null,
+      })
+      .onConflictDoNothing({ target: field.id })
+      .returning({ id: field.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function insertFieldOperation(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = fieldOperationPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+  const startedAt = payload.started_at ?? new Date();
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(fieldOperation)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        fieldId: payload.field_id,
+        kind: payload.kind,
+        status: "done",
+        startedAt,
+        areaHa:
+          payload.area_ha === undefined ? null : String(payload.area_ha),
+        equipment: payload.equipment ?? null,
+        notes: payload.notes ?? null,
+        deviceId,
+        clientMutationId: mutation.client_mutation_id,
+      })
+      .onConflictDoNothing({
+        target: [fieldOperation.orgId, fieldOperation.clientMutationId],
+      })
+      .returning({ id: fieldOperation.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
 export async function pushMutations(
   userId: string,
   orgId: string,
@@ -603,7 +724,21 @@ export async function pushMutations(
                     ? await insertWarehouse(userId, orgId, mutation)
                     : mutation.entity === "stock_movement"
                       ? await insertStockMovement(userId, orgId, mutation)
-                      : await insertFieldNote(userId, orgId, mutation, deviceId);
+                      : mutation.entity === "field"
+                        ? await insertField(userId, orgId, mutation)
+                        : mutation.entity === "field_operation"
+                          ? await insertFieldOperation(
+                              userId,
+                              orgId,
+                              mutation,
+                              deviceId,
+                            )
+                          : await insertFieldNote(
+                              userId,
+                              orgId,
+                              mutation,
+                              deviceId,
+                            );
       results.push(result);
     } catch (error) {
       results.push(

@@ -10,6 +10,7 @@ import {
   Package,
   ScrollText,
   Settings,
+  Sprout,
   Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,7 @@ import { cn } from "@/lib/utils";
 const items = [
   { href: "/painel", label: "Painel", icon: LayoutDashboard },
   { href: "/fazendas", label: "Fazendas", icon: MapPin },
+  { href: "/lavoura", label: "Lavoura", icon: Sprout },
   { href: "/diario", label: "Diário", icon: BookOpen },
   { href: "/rebanho", label: "Rebanho", icon: Beef },
   { href: "/estoque", label: "Estoque", icon: Package },

@@ -428,6 +428,74 @@ test("field worker não cria item, mas pode dar baixa no estoque", async () => {
   assert.equal(movement[0].status, "applied");
 });
 
+test("push cria talhão e operação com idempotência", async () => {
+  const fieldId = "00000000-0000-4000-8000-000000001001";
+  const operationId = "00000000-0000-4000-8000-000000001002";
+
+  const created = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000001003",
+      entity: "field",
+      op: "insert",
+      payload: {
+        id: fieldId,
+        farm_id: F1,
+        name: "Talhão 7",
+        area_ha: 42.5,
+      },
+    },
+  ]);
+  assert.equal(created[0].status, "applied");
+
+  const operation: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000001004",
+    entity: "field_operation",
+    op: "insert",
+    payload: {
+      id: operationId,
+      farm_id: F1,
+      field_id: fieldId,
+      kind: "spraying",
+      area_ha: 42.5,
+      notes: "Herbicida em pós-emergência",
+    },
+  };
+
+  const applied = await pushMutations(U3, O1, [operation]);
+  assert.equal(applied[0].status, "applied");
+
+  const retry = await pushMutations(U3, O1, [operation]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const page = await pullChanges(U1, O1, 0, null, 500);
+  const operationChange = page.changes.find(
+    (change) => change.table === "field_operation" && change.id === operationId,
+  );
+  assert.ok(operationChange);
+  assert.equal(
+    (operationChange.row as Record<string, unknown>).kind,
+    "spraying",
+  );
+});
+
+test("field worker não cria talhão", async () => {
+  const denied = await pushMutations(U3, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000001005",
+      entity: "field",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000001006",
+        farm_id: F1,
+        name: "Talhão proibido",
+        area_ha: 10,
+      },
+    },
+  ]);
+  assert.equal(denied[0].status, "rejected");
+  assert.equal(denied[0].code, "FORBIDDEN");
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

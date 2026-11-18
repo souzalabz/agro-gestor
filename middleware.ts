@@ -4,6 +4,7 @@ import { SESSION_COOKIE, SESSION_COOKIE_PROD } from "@/lib/cookies";
 const PROTECTED = [
   "/painel",
   "/fazendas",
+  "/lavoura",
   "/diario",
   "/rebanho",
   "/estoque",
@@ -40,6 +41,7 @@ export const config = {
   matcher: [
     "/painel/:path*",
     "/fazendas/:path*",
+    "/lavoura/:path*",
     "/diario/:path*",
     "/rebanho/:path*",
     "/estoque/:path*",

@@ -23,6 +23,7 @@ export type LocalField = {
   id: string;
   farm_id: string;
   name: string;
+  area_ha: string | null;
 };
 
 export type LocalPasture = {
@@ -81,6 +82,16 @@ export type LocalStockMovement = {
   reason: string | null;
 };
 
+export type LocalOperation = {
+  id: string;
+  farm_id: string;
+  field_id: string;
+  kind: string;
+  area_ha: string | null;
+  started_at: string;
+  notes: string | null;
+};
+
 export type LocalNote = {
   id: string;
   farm_id: string;
@@ -100,7 +111,9 @@ export type OutboxEntity =
   | "animal_move"
   | "item"
   | "warehouse"
-  | "stock_movement";
+  | "stock_movement"
+  | "field"
+  | "field_operation";
 
 export type OutboxItem = {
   seq?: number;
@@ -130,6 +143,7 @@ export class AgroDB extends Dexie {
   items!: Table<LocalItem, string>;
   warehouses!: Table<LocalWarehouse, string>;
   stockMovements!: Table<LocalStockMovement, string>;
+  operations!: Table<LocalOperation, string>;
   notes!: Table<LocalNote, string>;
   outbox!: Table<OutboxItem, number>;
   meta!: Table<MetaRow, string>;
@@ -168,6 +182,21 @@ export class AgroDB extends Dexie {
       items: "id, name",
       warehouses: "id, farm_id, name",
       stockMovements: "id, item_id, warehouse_id, occurred_at",
+    });
+    this.version(4).stores({
+      farms: "id, name",
+      fields: "id, farm_id",
+      pastures: "id, farm_id",
+      notes: "id, farm_id, observed_at, sync_state",
+      outbox: "++seq, client_mutation_id, status",
+      meta: "key",
+      lots: "id, farm_id, name",
+      animals: "id, farm_id, lot_id, tag",
+      weighings: "id, animal_id, measured_at",
+      items: "id, name",
+      warehouses: "id, farm_id, name",
+      stockMovements: "id, item_id, warehouse_id, occurred_at",
+      operations: "id, field_id, farm_id, started_at",
     });
   }
 }
