@@ -2,6 +2,15 @@ import Dexie, { type Table } from "dexie";
 
 export type NoteSyncState = "pending" | "synced" | "error";
 
+export type AnimalSex = "male" | "female";
+export type AnimalCategory =
+  | "calf"
+  | "heifer"
+  | "steer"
+  | "bull"
+  | "cow"
+  | "ox";
+
 export type LocalFarm = {
   id: string;
   name: string;
@@ -22,6 +31,31 @@ export type LocalPasture = {
   name: string;
 };
 
+export type LocalLot = {
+  id: string;
+  farm_id: string;
+  name: string;
+};
+
+export type LocalAnimal = {
+  id: string;
+  farm_id: string;
+  lot_id: string | null;
+  tag: string;
+  sex: AnimalSex;
+  category: AnimalCategory;
+  birth_date: string | null;
+  status: string;
+};
+
+export type LocalWeighing = {
+  id: string;
+  farm_id: string;
+  animal_id: string;
+  weight_kg: string;
+  measured_at: string;
+};
+
 export type LocalNote = {
   id: string;
   farm_id: string;
@@ -33,7 +67,7 @@ export type LocalNote = {
   sync_state: NoteSyncState;
 };
 
-export type OutboxEntity = "field_note" | "weighing";
+export type OutboxEntity = "field_note" | "weighing" | "animal";
 
 export type OutboxItem = {
   seq?: number;
@@ -57,6 +91,9 @@ export class AgroDB extends Dexie {
   farms!: Table<LocalFarm, string>;
   fields!: Table<LocalField, string>;
   pastures!: Table<LocalPasture, string>;
+  lots!: Table<LocalLot, string>;
+  animals!: Table<LocalAnimal, string>;
+  weighings!: Table<LocalWeighing, string>;
   notes!: Table<LocalNote, string>;
   outbox!: Table<OutboxItem, number>;
   meta!: Table<MetaRow, string>;
@@ -70,6 +107,17 @@ export class AgroDB extends Dexie {
       notes: "id, farm_id, observed_at, sync_state",
       outbox: "++seq, client_mutation_id, status",
       meta: "key",
+    });
+    this.version(2).stores({
+      farms: "id, name",
+      fields: "id, farm_id",
+      pastures: "id, farm_id",
+      notes: "id, farm_id, observed_at, sync_state",
+      outbox: "++seq, client_mutation_id, status",
+      meta: "key",
+      lots: "id, farm_id, name",
+      animals: "id, farm_id, lot_id, tag",
+      weighings: "id, animal_id, measured_at",
     });
   }
 }

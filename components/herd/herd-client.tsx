@@ -1,0 +1,478 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import { Plus, RefreshCw } from "lucide-react";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Field, Input, Select } from "@/components/ui/field";
+import { formatDateTime } from "@/lib/format";
+import {
+  CATEGORY_LABELS,
+  CATEGORY_OPTIONS,
+  SEX_LABELS,
+  gmdBetween,
+} from "@/lib/herd";
+import {
+  getOfflineDb,
+  type AnimalCategory,
+  type AnimalSex,
+  type LocalAnimal,
+  type LocalFarm,
+  type LocalLot,
+  type LocalWeighing,
+} from "@/lib/offline/db";
+import {
+  getSyncSnapshot,
+  recordAnimal,
+  recordWeighing,
+  syncNow,
+  type SyncSnapshot,
+} from "@/lib/offline/sync";
+
+type HerdData = {
+  farms: LocalFarm[];
+  animals: LocalAnimal[];
+  lots: LocalLot[];
+  weighings: LocalWeighing[];
+  pendingAnimalIds: Set<string>;
+  failedAnimalIds: Set<string>;
+  snapshot: SyncSnapshot;
+};
+
+function byAnimal(weighings: LocalWeighing[]): Map<string, LocalWeighing[]> {
+  const map = new Map<string, LocalWeighing[]>();
+  for (const weighing of weighings) {
+    const list = map.get(weighing.animal_id) ?? [];
+    list.push(weighing);
+    map.set(weighing.animal_id, list);
+  }
+  for (const list of map.values()) {
+    list.sort(
+      (a, b) =>
+        new Date(b.measured_at).getTime() - new Date(a.measured_at).getTime(),
+    );
+  }
+  return map;
+}
+
+export function HerdClient() {
+  const [data, setData] = useState<HerdData | null>(null);
+  const [farmId, setFarmId] = useState("");
+  const [tag, setTag] = useState("");
+  const [sex, setSex] = useState<AnimalSex>("female");
+  const [category, setCategory] = useState<AnimalCategory>("calf");
+  const [birthDate, setBirthDate] = useState("");
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const db = getOfflineDb();
+    const [farms, animals, lots, weighings, outbox, snapshot] =
+      await Promise.all([
+        db.farms.orderBy("name").toArray(),
+        db.animals.toArray(),
+        db.lots.toArray(),
+        db.weighings.toArray(),
+        db.outbox.toArray(),
+        getSyncSnapshot(),
+      ]);
+
+    const pendingAnimalIds = new Set<string>();
+    const failedAnimalIds = new Set<string>();
+
+    for (const item of outbox) {
+      if (item.entity !== "animal") continue;
+      const id = typeof item.payload.id === "string" ? item.payload.id : null;
+      if (!id) continue;
+      if (item.status === "error") failedAnimalIds.add(id);
+      else pendingAnimalIds.add(id);
+    }
+
+    setData({
+      farms,
+      animals: animals.sort((a, b) => a.tag.localeCompare(b.tag, "pt-BR")),
+      lots,
+      weighings,
+      pendingAnimalIds,
+      failedAnimalIds,
+      snapshot,
+    });
+    setFarmId((current) => current || farms[0]?.id || "");
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    const run = () => {
+      if (active) void load();
+    };
+
+    run();
+    window.addEventListener("agro:sync", run);
+    return () => {
+      active = false;
+      window.removeEventListener("agro:sync", run);
+    };
+  }, [load]);
+
+  async function handleCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMessage(null);
+    setError(null);
+
+    if (!farmId) {
+      setError("Escolha a fazenda do animal.");
+      return;
+    }
+    if (tag.trim().length === 0) {
+      setError("Informe o brinco do animal.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await recordAnimal({
+        farmId,
+        tag: tag.trim(),
+        sex,
+        category,
+        birthDate: birthDate || null,
+      });
+      setTag("");
+      setBirthDate("");
+      setMessage("Animal salvo neste aparelho. Vai sincronizar sozinho.");
+      await load();
+    } catch {
+      setError("Não foi possível salvar o animal neste aparelho.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSync() {
+    setBusy(true);
+    try {
+      await syncNow();
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!data) {
+    return (
+      <Card>
+        <CardContent className="py-10 text-center text-sm text-muted">
+          Carregando o rebanho deste aparelho…
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const farmNames = new Map(data.farms.map((farm) => [farm.id, farm.name]));
+  const lotNames = new Map(data.lots.map((lot) => [lot.id, lot.name]));
+  const weighings = byAnimal(data.weighings);
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-[0.95fr_1.05fr]">
+      <div className="space-y-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Novo animal</CardTitle>
+            <CardDescription>
+              O brinco é a identidade do animal na fazenda. Funciona offline.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {data.farms.length === 0 ? (
+              <Alert tone="info">
+                Nenhuma fazenda disponível offline. Conecte-se e sincronize
+                antes de cadastrar animais.
+              </Alert>
+            ) : (
+              <form onSubmit={handleCreate} className="space-y-4">
+                <Field label="Fazenda" htmlFor="animalFarm" required>
+                  <Select
+                    id="animalFarm"
+                    value={farmId}
+                    onChange={(event) => setFarmId(event.target.value)}
+                  >
+                    {data.farms.map((farm) => (
+                      <option key={farm.id} value={farm.id}>
+                        {farm.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+
+                <Field label="Brinco" htmlFor="tag" required>
+                  <Input
+                    id="tag"
+                    value={tag}
+                    onChange={(event) => setTag(event.target.value)}
+                    placeholder="Ex.: 1042"
+                    maxLength={40}
+                  />
+                </Field>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Sexo" htmlFor="sex" required>
+                    <Select
+                      id="sex"
+                      value={sex}
+                      onChange={(event) =>
+                        setSex(event.target.value as AnimalSex)
+                      }
+                    >
+                      <option value="female">Fêmea</option>
+                      <option value="male">Macho</option>
+                    </Select>
+                  </Field>
+
+                  <Field label="Categoria" htmlFor="category" required>
+                    <Select
+                      id="category"
+                      value={category}
+                      onChange={(event) =>
+                        setCategory(event.target.value as AnimalCategory)
+                      }
+                    >
+                      {CATEGORY_OPTIONS.map((option) => (
+                        <option key={option} value={option}>
+                          {CATEGORY_LABELS[option]}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </div>
+
+                <Field
+                  label="Nascimento"
+                  htmlFor="birthDate"
+                  hint="Opcional. Usado para calcular idade."
+                >
+                  <Input
+                    id="birthDate"
+                    type="date"
+                    value={birthDate}
+                    onChange={(event) => setBirthDate(event.target.value)}
+                  />
+                </Field>
+
+                {error ? <Alert tone="error">{error}</Alert> : null}
+                {message ? <Alert tone="success">{message}</Alert> : null}
+
+                <Button type="submit" disabled={busy} className="w-full">
+                  <Plus className="size-4" aria-hidden />
+                  {busy ? "Salvando…" : "Cadastrar animal"}
+                </Button>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent className="flex flex-wrap items-center justify-between gap-2 pt-5">
+            <div className="text-xs text-muted">
+              {data.animals.length} animal(is) · {data.snapshot.pending}{" "}
+              pendente(s)
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={handleSync}
+              disabled={busy}
+            >
+              <RefreshCw className="size-4" aria-hidden />
+              Sincronizar agora
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Rebanho</CardTitle>
+          <CardDescription>
+            Pesagens registradas neste aparelho, com GMD calculado localmente.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {data.animals.length === 0 ? (
+            <EmptyState
+              title="Nenhum animal cadastrado"
+              description="Cadastre o primeiro brinco para começar as pesagens."
+              className="px-3 py-8"
+            />
+          ) : (
+            <ul className="divide-y divide-line">
+              {data.animals.map((animal) => {
+                const history = weighings.get(animal.id) ?? [];
+                const latest = history[0];
+                const previous = history[1];
+                const gmd = gmdBetween(
+                  latest?.weight_kg,
+                  latest?.measured_at,
+                  previous?.weight_kg,
+                  previous?.measured_at,
+                );
+
+                return (
+                  <AnimalRow
+                    key={animal.id}
+                    animal={animal}
+                    farmName={farmNames.get(animal.farm_id) ?? "Fazenda"}
+                    lotName={
+                      animal.lot_id ? lotNames.get(animal.lot_id) ?? null : null
+                    }
+                    latest={latest}
+                    gmd={gmd}
+                    pending={data.pendingAnimalIds.has(animal.id)}
+                    failed={data.failedAnimalIds.has(animal.id)}
+                    onWeighed={load}
+                  />
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function AnimalRow({
+  animal,
+  farmName,
+  lotName,
+  latest,
+  gmd,
+  pending,
+  failed,
+  onWeighed,
+}: {
+  animal: LocalAnimal;
+  farmName: string;
+  lotName: string | null;
+  latest?: LocalWeighing;
+  gmd: number | null;
+  pending: boolean;
+  failed: boolean;
+  onWeighed: () => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [weight, setWeight] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleWeigh(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+
+    const value = Number(weight.replace(",", "."));
+    if (!Number.isFinite(value) || value <= 0 || value >= 3000) {
+      setError("Informe um peso válido em kg.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await recordWeighing({
+        farmId: animal.farm_id,
+        animalId: animal.id,
+        weightKg: value,
+      });
+      setWeight("");
+      setOpen(false);
+      await onWeighed();
+    } catch {
+      setError("Não foi possível salvar a pesagem.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="py-3 first:pt-0 last:pb-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Brinco {animal.tag || "—"}</p>
+          <p className="mt-0.5 text-xs text-muted">
+            {CATEGORY_LABELS[animal.category]} · {SEX_LABELS[animal.sex]} ·{" "}
+            {farmName}
+            {lotName ? ` · ${lotName}` : ""}
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <Badge tone="neutral">
+              {latest
+                ? `${Number(latest.weight_kg).toLocaleString("pt-BR", {
+                    maximumFractionDigits: 1,
+                  })} kg`
+                : "sem pesagem"}
+            </Badge>
+            {gmd !== null ? (
+              <Badge tone={gmd >= 0 ? "success" : "accent"}>
+                {gmd.toFixed(3)} kg/dia
+              </Badge>
+            ) : null}
+            {pending ? <Badge tone="accent">Pendente</Badge> : null}
+            {failed ? <Badge tone="danger">Falha</Badge> : null}
+          </div>
+          {latest ? (
+            <p className="mt-1 text-[11px] text-muted">
+              última pesagem em {formatDateTime(latest.measured_at)}
+            </p>
+          ) : null}
+        </div>
+
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => setOpen((current) => !current)}
+          aria-expanded={open}
+        >
+          {open ? "Fechar" : "Pesar"}
+        </Button>
+      </div>
+
+      {open ? (
+        <form onSubmit={handleWeigh} className="mt-3 space-y-2">
+          <label htmlFor={`weight-${animal.id}`} className="sr-only">
+            Peso em kg do brinco {animal.tag}
+          </label>
+          <div className="flex items-end gap-2">
+            <Input
+              id={`weight-${animal.id}`}
+              type="number"
+              inputMode="decimal"
+              step="0.1"
+              min="1"
+              max="3000"
+              placeholder="Peso em kg"
+              value={weight}
+              onChange={(event) => setWeight(event.target.value)}
+              className="flex-1"
+            />
+            <Button type="submit" size="sm" disabled={busy}>
+              {busy ? "Salvando…" : "Registrar"}
+            </Button>
+          </div>
+          {error ? <p className="text-xs text-red-700">{error}</p> : null}
+        </form>
+      ) : null}
+    </li>
+  );
+}

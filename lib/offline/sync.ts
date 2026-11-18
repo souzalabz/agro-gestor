@@ -1,4 +1,11 @@
-import { getOfflineDb, type AgroDB, type LocalNote, type OutboxItem } from "./db";
+import {
+  getOfflineDb,
+  type AgroDB,
+  type AnimalCategory,
+  type AnimalSex,
+  type LocalNote,
+  type OutboxItem,
+} from "./db";
 import { uuidv7 } from "../uuid";
 
 export type SyncSnapshot = {
@@ -24,6 +31,8 @@ type PushResult = {
 };
 
 let running = false;
+let clearing = false;
+let queued = false;
 
 function isOnline(): boolean {
   return typeof navigator === "undefined" ? true : navigator.onLine;
@@ -97,6 +106,100 @@ export async function recordFieldNote(input: {
   return id;
 }
 
+export async function recordAnimal(input: {
+  farmId: string;
+  tag: string;
+  sex: AnimalSex;
+  category: AnimalCategory;
+  birthDate?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const birthDate = input.birthDate?.trim() ? input.birthDate : null;
+
+  const animal = {
+    id,
+    farm_id: input.farmId,
+    lot_id: null,
+    tag: input.tag.trim(),
+    sex: input.sex,
+    category: input.category,
+    birth_date: birthDate,
+    status: "active",
+  };
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "animal",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      tag: animal.tag,
+      sex: input.sex,
+      category: input.category,
+      ...(birthDate ? { birth_date: birthDate } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.animals, db.outbox, async () => {
+    await db.animals.put(animal);
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+export async function recordWeighing(input: {
+  farmId: string;
+  animalId: string;
+  weightKg: number;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const measuredAt = new Date().toISOString();
+
+  const weighing = {
+    id,
+    farm_id: input.farmId,
+    animal_id: input.animalId,
+    weight_kg: String(input.weightKg),
+    measured_at: measuredAt,
+  };
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "weighing",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      animal_id: input.animalId,
+      weight_kg: input.weightKg,
+      measured_at: measuredAt,
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.weighings, db.outbox, async () => {
+    await db.weighings.put(weighing);
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
 async function flushPush(db: AgroDB): Promise<void> {
   const all = await db.outbox.toArray();
   const batch = all
@@ -138,7 +241,9 @@ async function flushPush(db: AgroDB): Promise<void> {
     if (!item || item.seq === undefined) continue;
 
     const noteId =
-      typeof item.payload.id === "string" ? item.payload.id : null;
+      item.entity === "field_note" && typeof item.payload.id === "string"
+        ? item.payload.id
+        : null;
 
     if (result.status === "applied" || result.status === "duplicate") {
       await db.outbox.delete(item.seq);
@@ -169,77 +274,127 @@ function asNullableText(value: unknown): string | null {
     : String(value);
 }
 
-async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
-  await db.transaction(
-    "rw",
-    db.farms,
-    db.fields,
-    db.pastures,
-    db.notes,
-    async () => {
-      for (const change of changes) {
-        const row = change.row;
-        const deleted =
-          change.op === "D" || !row || Boolean(row.deleted_at);
+function asSex(value: unknown): AnimalSex {
+  return value === "male" ? "male" : "female";
+}
 
-        switch (change.table) {
-          case "farm":
-            if (deleted) {
-              await db.farms.delete(change.id);
-            } else {
-              await db.farms.put({
-                id: change.id,
-                name: asText(row?.name),
-                city: asNullableText(row?.city),
-                state: asNullableText(row?.state),
-                total_area_ha: asNullableText(row?.total_area_ha),
-              });
-            }
-            break;
-          case "field":
-            if (deleted) {
-              await db.fields.delete(change.id);
-            } else {
-              await db.fields.put({
-                id: change.id,
-                farm_id: asText(row?.farm_id),
-                name: asText(row?.name),
-              });
-            }
-            break;
-          case "pasture":
-            if (deleted) {
-              await db.pastures.delete(change.id);
-            } else {
-              await db.pastures.put({
-                id: change.id,
-                farm_id: asText(row?.farm_id),
-                name: asText(row?.name),
-              });
-            }
-            break;
-          case "field_note":
-            if (deleted) {
-              await db.notes.delete(change.id);
-            } else {
-              await db.notes.put({
-                id: change.id,
-                farm_id: asText(row?.farm_id),
-                field_id: asNullableText(row?.field_id),
-                body: asText(row?.body),
-                observed_at: asText(row?.observed_at),
-                latitude: asNullableText(row?.latitude),
-                longitude: asNullableText(row?.longitude),
-                sync_state: "synced",
-              });
-            }
-            break;
-          default:
-            break;
+function asCategory(value: unknown): AnimalCategory {
+  const allowed: AnimalCategory[] = [
+    "calf",
+    "heifer",
+    "steer",
+    "bull",
+    "cow",
+    "ox",
+  ];
+  return allowed.includes(value as AnimalCategory)
+    ? (value as AnimalCategory)
+    : "calf";
+}
+
+async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
+  for (const change of changes) {
+    if (clearing) return;
+
+    const row = change.row;
+    const deleted = change.op === "D" || !row || Boolean(row.deleted_at);
+
+    switch (change.table) {
+      case "farm":
+        if (deleted) {
+          await db.farms.delete(change.id);
+        } else {
+          await db.farms.put({
+            id: change.id,
+            name: asText(row?.name),
+            city: asNullableText(row?.city),
+            state: asNullableText(row?.state),
+            total_area_ha: asNullableText(row?.total_area_ha),
+          });
         }
-      }
-    },
-  );
+        break;
+      case "field":
+        if (deleted) {
+          await db.fields.delete(change.id);
+        } else {
+          await db.fields.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            name: asText(row?.name),
+          });
+        }
+        break;
+      case "pasture":
+        if (deleted) {
+          await db.pastures.delete(change.id);
+        } else {
+          await db.pastures.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            name: asText(row?.name),
+          });
+        }
+        break;
+      case "lot":
+        if (deleted) {
+          await db.lots.delete(change.id);
+        } else {
+          await db.lots.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            name: asText(row?.name),
+          });
+        }
+        break;
+      case "animal":
+        if (deleted) {
+          await db.animals.delete(change.id);
+        } else {
+          await db.animals.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            lot_id: asNullableText(row?.lot_id),
+            tag: asText(row?.tag),
+            sex: asSex(row?.sex),
+            category: asCategory(row?.category),
+            birth_date: asNullableText(row?.birth_date),
+            status: asText(row?.status) || "active",
+          });
+        }
+        break;
+      case "weighing":
+        if (deleted) {
+          await db.weighings.delete(change.id);
+        } else {
+          await db.weighings.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            animal_id: asText(row?.animal_id),
+            weight_kg: asText(row?.weight_kg),
+            measured_at: asText(row?.measured_at),
+          });
+        }
+        break;
+      case "field_note":
+        if (deleted) {
+          await db.notes.delete(change.id);
+        } else {
+          await db.notes.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            field_id: asNullableText(row?.field_id),
+            body: asText(row?.body),
+            observed_at: asText(row?.observed_at),
+            latitude: asNullableText(row?.latitude),
+            longitude: asNullableText(row?.longitude),
+            sync_state: "synced",
+          });
+        }
+        break;
+      default:
+        break;
+    }
+  }
 }
 
 async function pullChanges(db: AgroDB): Promise<void> {
@@ -247,6 +402,8 @@ async function pullChanges(db: AgroDB): Promise<void> {
   if (!Number.isFinite(cursor) || cursor < 0) cursor = 0;
 
   for (let page = 0; page < 50; page += 1) {
+    if (clearing) return;
+
     const response = await fetch(
       `/api/v1/sync/pull?since=${cursor}&limit=200`,
     );
@@ -259,6 +416,7 @@ async function pullChanges(db: AgroDB): Promise<void> {
     };
 
     await applyChanges(db, data.changes);
+    if (clearing) return;
     cursor = data.next_seq;
     await db.meta.put({ key: "lastSeq", value: String(cursor) });
 
@@ -267,7 +425,11 @@ async function pullChanges(db: AgroDB): Promise<void> {
 }
 
 export async function syncNow(): Promise<SyncSnapshot> {
-  if (running) return getSyncSnapshot();
+  if (running) {
+    queued = true;
+    return getSyncSnapshot();
+  }
+  if (clearing) return getSyncSnapshot();
 
   if (!isOnline()) {
     const snapshot = await getSyncSnapshot();
@@ -279,58 +441,85 @@ export async function syncNow(): Promise<SyncSnapshot> {
   const db = getOfflineDb();
 
   try {
+    // Auto-recuperação: cursor avançado com espelho vazio indica limpeza
+    // interrompida ou corrida com logout. Força um novo full pull.
+    const [farmCount, cursorMeta] = await Promise.all([
+      db.farms.count(),
+      db.meta.get("lastSeq"),
+    ]);
+    if (farmCount === 0 && Number(cursorMeta?.value ?? "0") > 0) {
+      await db.meta.put({ key: "lastSeq", value: "0" });
+    }
+
     await flushPush(db);
+    if (clearing) return getSyncSnapshot();
+
     await pullChanges(db);
+    if (clearing) return getSyncSnapshot();
+
     await db.meta.put({
       key: "lastSyncAt",
       value: new Date().toISOString(),
     });
     await db.meta.put({ key: "lastError", value: "" });
-  } catch {
-    await db.meta.put({
-      key: "lastError",
-      value: "Não foi possível sincronizar agora.",
-    });
+  } catch (error) {
+    if (!clearing) {
+      if (process.env.NODE_ENV !== "production") {
+        console.error("[sync] falha", error);
+      }
+      await db.meta.put({
+        key: "lastError",
+        value: "Não foi possível sincronizar agora.",
+      });
+    }
   } finally {
     running = false;
   }
 
   const snapshot = await getSyncSnapshot();
   emit(snapshot);
+
+  if (queued) {
+    queued = false;
+    return syncNow();
+  }
+
   return snapshot;
 }
 
 export async function clearOfflineData(): Promise<void> {
   if (typeof window === "undefined") return;
   const db = getOfflineDb();
+
+  clearing = true;
+  try {
+    await Promise.all([
+      db.farms.clear(),
+      db.fields.clear(),
+      db.pastures.clear(),
+      db.lots.clear(),
+      db.animals.clear(),
+      db.weighings.clear(),
+      db.notes.clear(),
+      db.outbox.clear(),
+      db.meta.clear(),
+    ]);
+  } finally {
+    clearing = false;
+  }
+}
+
+export async function resetLocalData(): Promise<SyncSnapshot> {
+  const db = getOfflineDb();
   await Promise.all([
     db.farms.clear(),
     db.fields.clear(),
     db.pastures.clear(),
+    db.lots.clear(),
+    db.animals.clear(),
+    db.weighings.clear(),
     db.notes.clear(),
-    db.outbox.clear(),
-    db.meta.clear(),
   ]);
-}
-
-export async function resetLocalData(): Promise<SyncSnapshot> {  const db = getOfflineDb();
-  await db.transaction(
-    "rw",
-    db.farms,
-    db.fields,
-    db.pastures,
-    db.notes,
-    db.meta,
-    async () => {
-      await Promise.all([
-        db.farms.clear(),
-        db.fields.clear(),
-        db.pastures.clear(),
-        db.notes.clear(),
-      ]);
-      await db.meta.put({ key: "lastSeq", value: "0" });
-    },
-  );
-
+  await db.meta.put({ key: "lastSeq", value: "0" });
   return syncNow();
 }

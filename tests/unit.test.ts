@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { gmdBetween } from "../lib/herd";
 import { hashPassword, verifyPassword } from "../lib/password";
 import {
   createSessionToken,
@@ -57,4 +58,30 @@ test("sessão: token opaco e hash determinístico", () => {
   assert.equal(hashToken(token), hashToken(token));
   assert.notEqual(hashToken(token), hashToken(createSessionToken()));
   assert.match(hashToken(token), /^[0-9a-f]{64}$/);
+});
+
+test("GMD: calcula ganho diário entre pesagens", () => {
+  const start = new Date("2026-01-01T12:00:00Z");
+  const end = new Date("2026-01-31T12:00:00Z");
+
+  assert.equal(
+    gmdBetween(330, end.toISOString(), 300, start.toISOString()),
+    1,
+  );
+  assert.equal(
+    gmdBetween(300, end.toISOString(), 330, start.toISOString()),
+    -1,
+  );
+});
+
+test("GMD: não calcula no mesmo dia ou sem histórico", () => {
+  const start = new Date("2026-01-01T08:00:00Z");
+  const sameDay = new Date("2026-01-01T18:00:00Z");
+
+  assert.equal(
+    gmdBetween(320, sameDay.toISOString(), 310, start.toISOString()),
+    null,
+  );
+  assert.equal(gmdBetween(320, sameDay.toISOString(), null, null), null);
+  assert.equal(gmdBetween(null, null, 300, start.toISOString()), null);
 });

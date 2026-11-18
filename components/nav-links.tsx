@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Beef,
   BookOpen,
   LayoutDashboard,
   MapPin,
@@ -16,6 +17,7 @@ const items = [
   { href: "/painel", label: "Painel", icon: LayoutDashboard },
   { href: "/fazendas", label: "Fazendas", icon: MapPin },
   { href: "/diario", label: "Diário", icon: BookOpen },
+  { href: "/rebanho", label: "Rebanho", icon: Beef },
   { href: "/equipe", label: "Equipe", icon: Users },
   { href: "/auditoria", label: "Auditoria", icon: ScrollText },
   { href: "/configuracoes", label: "Configurações", icon: Settings },

@@ -286,3 +286,47 @@ export const changeLog = pgTable("change_log", {
     .notNull()
     .defaultNow(),
 });
+
+export const animalSex = pgEnum("animal_sex", ["male", "female"]);
+
+export const animalCategory = pgEnum("animal_category", [
+  "calf",
+  "heifer",
+  "steer",
+  "bull",
+  "cow",
+  "ox",
+]);
+
+export const animalStatus = pgEnum("animal_status", [
+  "active",
+  "sold",
+  "dead",
+  "transferred",
+]);
+
+export const animal = pgTable("animal", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  lotId: uuid("lot_id"),
+  tag: text("tag"),
+  rfid: text("rfid"),
+  sex: animalSex("sex").notNull(),
+  category: animalCategory("category").notNull(),
+  birthDate: text("birth_date"),
+  entryDate: text("entry_date"),
+  damId: uuid("dam_id"),
+  sireId: uuid("sire_id"),
+  status: animalStatus("status").notNull().default("active"),
+  exitDate: text("exit_date"),
+  notes: text("notes"),
+  rowVersion: bigint("row_version", { mode: "number" }).notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});

@@ -187,6 +187,75 @@ test("push aceita diário de campo", async () => {
   assert.equal(results[0].status, "applied");
 });
 
+test("push cadastra animal e pesagem na sequência", async () => {
+  const animalId = "00000000-0000-4000-8000-000000000303";
+
+  const created = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000701",
+      entity: "animal",
+      op: "insert",
+      payload: {
+        id: animalId,
+        farm_id: F1,
+        tag: "B003",
+        sex: "female",
+        category: "heifer",
+      },
+    },
+  ]);
+  assert.equal(created[0].status, "applied");
+
+  const retry = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000701",
+      entity: "animal",
+      op: "insert",
+      payload: {
+        id: animalId,
+        farm_id: F1,
+        tag: "B003",
+        sex: "female",
+        category: "heifer",
+      },
+    },
+  ]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const weighingResult = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000702",
+      entity: "weighing",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000000506",
+        farm_id: F1,
+        animal_id: animalId,
+        weight_kg: 280,
+        measured_at: new Date().toISOString(),
+      },
+    },
+  ]);
+  assert.equal(weighingResult[0].status, "applied");
+
+  const denied = await pushMutations(U3, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000703",
+      entity: "animal",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000000304",
+        farm_id: F3,
+        tag: "B004",
+        sex: "male",
+        category: "steer",
+      },
+    },
+  ]);
+  assert.equal(denied[0].status, "rejected");
+  assert.equal(denied[0].code, "FORBIDDEN");
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, eq, gt } from "drizzle-orm";
 import { z } from "zod";
 import { asUser } from "@/db/pg";
-import { changeLog, fieldNote, weighing } from "@/db/schema";
+import { animal, changeLog, fieldNote, weighing } from "@/db/schema";
 
 export const MAX_PUSH_BATCH = 50;
 export const MAX_PULL_LIMIT = 500;
@@ -32,9 +32,22 @@ const fieldNotePayloadSchema = z.object({
   weather: z.record(z.string(), z.unknown()).nullish(),
 });
 
+const animalPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  lot_id: z.string().uuid().nullish(),
+  tag: z.string().trim().min(1).max(40),
+  sex: z.enum(["male", "female"]),
+  category: z.enum(["calf", "heifer", "steer", "bull", "cow", "ox"]),
+  birth_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.")
+    .nullish(),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
-  entity: z.enum(["weighing", "field_note"]),
+  entity: z.enum(["weighing", "field_note", "animal"]),
   op: z.literal("insert"),
   payload: z.unknown(),
 });
@@ -139,7 +152,7 @@ async function insertWeighing(
         deviceId,
         clientMutationId: mutation.client_mutation_id,
       })
-      .onConflictDoNothing()
+      .onConflictDoNothing({ target: [weighing.orgId, weighing.clientMutationId] })
       .returning({ id: weighing.id }),
   );
 
@@ -193,8 +206,50 @@ async function insertFieldNote(
         deviceId,
         clientMutationId: mutation.client_mutation_id,
       })
-      .onConflictDoNothing()
+      .onConflictDoNothing({ target: [fieldNote.orgId, fieldNote.clientMutationId] })
       .returning({ id: fieldNote.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function insertAnimal(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = animalPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(animal)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        lotId: payload.lot_id ?? null,
+        tag: payload.tag,
+        sex: payload.sex,
+        category: payload.category,
+        birthDate: payload.birth_date ?? null,
+      })
+      .onConflictDoNothing({ target: animal.id })
+      .returning({ id: animal.id }),
   );
 
   if (inserted.length === 0) {
@@ -224,7 +279,9 @@ export async function pushMutations(
       const result =
         mutation.entity === "weighing"
           ? await insertWeighing(userId, orgId, mutation, deviceId)
-          : await insertFieldNote(userId, orgId, mutation, deviceId);
+          : mutation.entity === "animal"
+            ? await insertAnimal(userId, orgId, mutation)
+            : await insertFieldNote(userId, orgId, mutation, deviceId);
       results.push(result);
     } catch (error) {
       results.push(
