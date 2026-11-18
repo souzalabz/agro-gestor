@@ -112,6 +112,8 @@ Resposta `207 Multi-Status`:
 
 Regras: lote máximo 50 mutações ou 512 KB; ordem preservada por entidade; falha de um item não aborta o lote (exceto `UNAUTHENTICATED`).
 
+O campo `org_id` é opcional; quando ausente, o servidor usa a organização ativa da sessão.
+
 ### `GET /api/v1/sync/pull?since=0&limit=500&farm_id=...`
 
 ```json

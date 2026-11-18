@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { after, before } from "node:test";
+import type { SyncMutation } from "../server/services/sync";
+
+const dataDir = mkdtempSync(join(tmpdir(), "agro-sync-"));
+process.env.PGLITE_DIR = dataDir;
+
+const U1 = "00000000-0000-4000-8000-000000000001";
+const U2 = "00000000-0000-4000-8000-000000000002";
+const U3 = "00000000-0000-4000-8000-000000000003";
+const O1 = "00000000-0000-4000-8000-000000000101";
+const O2 = "00000000-0000-4000-8000-000000000102";
+const F1 = "00000000-0000-4000-8000-000000000201";
+const F2 = "00000000-0000-4000-8000-000000000202";
+const F3 = "00000000-0000-4000-8000-000000000203";
+const ANIMAL1 = "00000000-0000-4000-8000-000000000301";
+const ANIMAL2 = "00000000-0000-4000-8000-000000000302";
+
+type SyncModule = typeof import("../server/services/sync");
+
+let pushMutations: SyncModule["pushMutations"];
+let pullChanges: SyncModule["pullChanges"];
+let closeDb: (() => Promise<void>) | undefined;
+
+before(async () => {
+  const { getRaw } = await import("../db/pg");
+  const raw = getRaw();
+
+  for (const file of ["0001_r0.sql", "0002_r1.sql"]) {
+    await raw.exec(
+      readFileSync(join(process.cwd(), "docs", "db", file), "utf8"),
+    );
+  }
+
+  await raw.exec(`
+    insert into app_user (id, email, password_hash, full_name) values
+      ('${U1}', 'u1@teste.local', 'x', 'Usuario 1'),
+      ('${U2}', 'u2@teste.local', 'x', 'Usuario 2'),
+      ('${U3}', 'u3@teste.local', 'x', 'Usuario 3');
+
+    insert into organization (id, name, slug, plan_code) values
+      ('${O1}', 'Org 1', 'org-1', 'trial'),
+      ('${O2}', 'Org 2', 'org-2', 'trial');
+
+    insert into farm (id, org_id, name) values
+      ('${F1}', '${O1}', 'Fazenda 1'),
+      ('${F2}', '${O2}', 'Fazenda 2'),
+      ('${F3}', '${O1}', 'Fazenda 3');
+
+    insert into membership (id, org_id, user_id, role, status) values
+      ('00000000-0000-4000-8000-000000000401', '${O1}', '${U1}', 'manager', 'active'),
+      ('00000000-0000-4000-8000-000000000402', '${O2}', '${U2}', 'manager', 'active'),
+      ('00000000-0000-4000-8000-000000000403', '${O1}', '${U3}', 'field_worker', 'active');
+
+    insert into membership_farm (id, org_id, membership_id, farm_id) values
+      ('00000000-0000-4000-8000-000000000404', '${O1}', '00000000-0000-4000-8000-000000000403', '${F1}');
+
+    insert into animal (id, org_id, farm_id, tag, sex, category) values
+      ('${ANIMAL1}', '${O1}', '${F1}', 'B001', 'female', 'cow'),
+      ('${ANIMAL2}', '${O1}', '${F3}', 'B002', 'female', 'cow');
+  `);
+
+  const sync = await import("../server/services/sync");
+  pushMutations = sync.pushMutations;
+  pullChanges = sync.pullChanges;
+  ({ closeDb } = await import("../db/pg"));
+});
+
+after(async () => {
+  if (closeDb) await closeDb();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+function weighingMutation(
+  id: string,
+  clientMutationId: string,
+  farmId = F1,
+): SyncMutation {
+  return {
+    client_mutation_id: clientMutationId,
+    entity: "weighing",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: farmId,
+      animal_id: ANIMAL1,
+      weight_kg: 412.5,
+      measured_at: new Date().toISOString(),
+    },
+  };
+}
+
+test("push aplica pesagem e reenvio é idempotente", async () => {
+  const mutation = weighingMutation(
+    "00000000-0000-4000-8000-000000000501",
+    "00000000-0000-4000-8000-000000000601",
+  );
+
+  const first = await pushMutations(U1, O1, [mutation]);
+  assert.equal(first[0].status, "applied");
+
+  const second = await pushMutations(U1, O1, [mutation]);
+  assert.equal(second[0].status, "duplicate");
+});
+
+test("push rejeita payload inválido sem abortar o lote", async () => {
+  const results = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000602",
+      entity: "weighing",
+      op: "insert",
+      payload: { id: "nao-e-uuid" },
+    },
+    weighingMutation(
+      "00000000-0000-4000-8000-000000000502",
+      "00000000-0000-4000-8000-000000000603",
+    ),
+  ]);
+
+  assert.equal(results[0].status, "rejected");
+  assert.equal(results[0].code, "VALIDATION_ERROR");
+  assert.equal(results[1].status, "applied");
+});
+
+test("referência a fazenda de outra organização é rejeitada", async () => {
+  const results = await pushMutations(U1, O1, [
+    weighingMutation(
+      "00000000-0000-4000-8000-000000000503",
+      "00000000-0000-4000-8000-000000000604",
+      F2,
+    ),
+  ]);
+
+  assert.equal(results[0].status, "rejected");
+  assert.ok(
+    results[0].code === "FORBIDDEN" || results[0].code === "INVALID_REFERENCE",
+  );
+});
+
+test("RLS bloqueia fazenda fora do escopo do membro", async () => {
+  const results = await pushMutations(U3, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000606",
+      entity: "weighing",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000000505",
+        farm_id: F3,
+        animal_id: ANIMAL2,
+        weight_kg: 380,
+        measured_at: new Date().toISOString(),
+      },
+    },
+  ]);
+
+  assert.equal(results[0].status, "rejected");
+  assert.equal(results[0].code, "FORBIDDEN");
+});
+
+test("push aceita diário de campo", async () => {
+  const results = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000605",
+      entity: "field_note",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000000504",
+        farm_id: F1,
+        body: "Pasto 2 com boa disponibilidade",
+        observed_at: new Date().toISOString(),
+        latitude: -22.2,
+        longitude: -54.8,
+      },
+    },
+  ]);
+
+  assert.equal(results[0].status, "applied");
+});
+
+test("pull entrega o change feed em ordem e apenas da organização", async () => {
+  const page = await pullChanges(U1, O1, 0, null, 500);
+
+  assert.ok(page.changes.length > 0);
+  assert.equal(page.has_more, false);
+  assert.ok(page.changes.every((change) => change.seq > 0));
+
+  const seqs = page.changes.map((change) => change.seq);
+  assert.deepEqual(seqs, [...seqs].sort((a, b) => a - b));
+
+  const weighingChange = page.changes.find(
+    (change) => change.table === "weighing",
+  );
+  assert.ok(weighingChange);
+  assert.equal(weighingChange.op, "I");
+
+  const foreign = await pullChanges(U2, O2, 0, null, 500);
+  assert.ok(foreign.changes.every((change) => change.seq > 0));
+  assert.ok(
+    !foreign.changes.some(
+      (change) =>
+        change.id === "00000000-0000-4000-8000-000000000501",
+    ),
+  );
+});
+
+test("pull respeita o cursor since", async () => {
+  const all = await pullChanges(U1, O1, 0, null, 500);
+  const cursor = all.changes[all.changes.length - 1].seq;
+
+  const empty = await pullChanges(U1, O1, cursor, null, 500);
+  assert.equal(empty.changes.length, 0);
+  assert.equal(empty.next_seq, cursor);
+});

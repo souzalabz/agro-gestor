@@ -100,7 +100,7 @@ export default async function InvitePage({
                     Entrar e aceitar
                   </Link>
                   <Link
-                    href={`/cadastro?next=${encodeURIComponent(next)}`}
+                    href={`/cadastro?convite=${encodeURIComponent(token)}`}
                     className={buttonClass({ variant: "secondary", className: "w-full" })}
                   >
                     Criar conta

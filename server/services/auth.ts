@@ -15,6 +15,10 @@ import {
   hashToken,
   sessionExpiryFromNow,
 } from "@/lib/session";
+import {
+  acceptInvitation,
+  findInvitationByToken,
+} from "./team";
 
 type AuthResult =
   | { ok: true; token: string }
@@ -64,12 +68,15 @@ export async function createSession(
   return token;
 }
 
-export async function signup(input: {
-  fullName: string;
-  email: string;
-  password: string;
-  orgName: string;
-}): Promise<AuthResult> {
+export async function signup(
+  input: {
+    fullName: string;
+    email: string;
+    password: string;
+    orgName?: string;
+  },
+  inviteToken?: string,
+): Promise<AuthResult> {
   const db = getDb();
   const email = input.email.toLowerCase();
 
@@ -86,32 +93,62 @@ export async function signup(input: {
     };
   }
 
+  let invite = null;
+  if (inviteToken) {
+    invite = await findInvitationByToken(inviteToken);
+    if (!invite || invite.status !== "pending") {
+      return { ok: false, error: "Convite inválido ou já utilizado." };
+    }
+    if (invite.expiresAt.getTime() <= Date.now()) {
+      return {
+        ok: false,
+        error: "Este convite expirou. Peça um novo link ao administrador.",
+      };
+    }
+    if (invite.email.toLowerCase() !== email) {
+      return {
+        ok: false,
+        error: "Este convite foi enviado para outro e-mail.",
+      };
+    }
+  } else if (!input.orgName || input.orgName.trim().length < 2) {
+    return { ok: false, error: "Informe o nome da fazenda ou empresa." };
+  }
+
   const userId = randomUUID();
-  const orgId = randomUUID();
-  const membershipId = randomUUID();
-  const farmId = randomUUID();
   const passwordHash = await hashPassword(input.password);
-  const slug = await uniqueSlug(db, input.orgName);
   const now = new Date();
-  const trialEndsAt = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000);
+
+  let createdOrgId: string | null = null;
 
   try {
-    await db.transaction(async (tx) => {
+    createdOrgId = await db.transaction(async (tx) => {
       await tx.execute(sql`select set_config('app.user_id', ${userId}, true)`);
+
       await tx.insert(appUser).values({
         id: userId,
         email,
         passwordHash,
         fullName: input.fullName,
       });
+
+      if (invite) return null;
+
+      const orgId = randomUUID();
+      const membershipId = randomUUID();
+      const farmId = randomUUID();
+      const orgName = input.orgName!.trim();
+      const slug = await uniqueSlug(tx as unknown as Db, orgName);
+
       await tx.insert(organization).values({
         id: orgId,
-        name: input.orgName,
+        name: orgName,
         slug,
         planCode: "trial",
         status: "trial",
-        trialEndsAt,
+        trialEndsAt: new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000),
       });
+
       await tx.insert(membership).values({
         id: membershipId,
         orgId,
@@ -120,11 +157,14 @@ export async function signup(input: {
         status: "active",
         joinedAt: now,
       });
+
       await tx.insert(farm).values({
         id: farmId,
         orgId,
         name: "Sede",
       });
+
+      return orgId;
     });
   } catch (error) {
     console.error("Falha no cadastro:", error);
@@ -134,7 +174,17 @@ export async function signup(input: {
     };
   }
 
-  const token = await createSession(userId, orgId, null);
+  if (invite && inviteToken) {
+    const accepted = await acceptInvitation(userId, email, inviteToken);
+    if (!accepted.ok) {
+      await db.delete(appUser).where(eq(appUser.id, userId));
+      return { ok: false, error: accepted.error };
+    }
+    const token = await createSession(userId, accepted.orgId, null);
+    return { ok: true, token };
+  }
+
+  const token = await createSession(userId, createdOrgId!, null);
   return { ok: true, token };
 }
 

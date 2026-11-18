@@ -1,23 +1,49 @@
 import type { Metadata } from "next";
+import { Alert } from "@/components/ui/alert";
 import { SignupForm } from "@/components/auth/signup-form";
+import { getInvitationPreview } from "@/server/services/team";
 
 export const metadata: Metadata = { title: "Criar conta — AgroGestor" };
 
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; convite?: string }>;
 }) {
   const params = await searchParams;
 
+  const preview = params.convite
+    ? await getInvitationPreview(params.convite)
+    : null;
+  const inviteValid =
+    preview !== null && preview.status === "pending" && !preview.expired;
+
   return (
     <div>
-      <h1 className="text-2xl font-semibold tracking-tight">Criar conta</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">
+        {inviteValid ? "Aceitar convite" : "Criar conta"}
+      </h1>
       <p className="mt-1 mb-6 text-sm text-muted">
-        Crie a conta da sua fazenda. Você entra como proprietário e pode
-        convidar a equipe depois.
+        {inviteValid
+          ? "Crie sua senha para entrar na equipe. Nenhuma organização nova será criada."
+          : "Crie a conta da sua fazenda. Você entra como proprietário e pode convidar a equipe depois."}
       </p>
-      <SignupForm next={params.next} />
+
+      {params.convite && !inviteValid ? (
+        <div className="mb-4">
+          <Alert tone="error">
+            Este convite é inválido, expirou ou já foi utilizado. Você pode criar
+            uma conta normal, mas precisará de um novo convite para entrar na
+            equipe.
+          </Alert>
+        </div>
+      ) : null}
+
+      <SignupForm
+        next={params.next}
+        inviteToken={inviteValid ? params.convite : undefined}
+        inviteOrgName={inviteValid ? preview.orgName : undefined}
+      />
     </div>
   );
 }

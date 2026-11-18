@@ -2,7 +2,7 @@
 
 Gestão de fazenda **mista** (agricultura + pecuária) para o produtor brasileiro. Web (PWA), **offline-first**, multi-tenant.
 
-> **Status:** R0 funcional — cadastro, login, organização, fazendas, equipe com convites, auditoria e RLS ativa.
+> **Status:** R0 funcional + fundação do R1 (PWA shell e API de sync).
 > Nome de trabalho — identidade visual ainda não definida.
 
 ## O produto em uma frase
@@ -81,12 +81,26 @@ O banco local fica em `.pglite/` (ignorado pelo git). Para usar Postgres, defina
 ## O que já funciona no R0
 
 - Cadastro cria usuário, organização em avaliação, vínculo de proprietário e fazenda inicial.
+- Cadastro por convite entra direto na organização, sem criar conta órfã.
 - Login/logout com sessão opaca (cookie httpOnly), expiração por inatividade e revogação.
 - Organização com convite por link (7 dias), aceite e troca de papel.
 - Escopo por fazenda no banco (RLS): o trabalhador de campo vê apenas a Sede.
 - Fazendas: criação, edição com controle de versão e arquivamento (soft delete).
 - Auditoria append-only visível para proprietário e administrador.
 - Painel com indicadores, checklist de ativação e atividade recente.
+
+## R1 em andamento
+
+Já existe a fundação do offline:
+
+- **PWA**: manifest instalável, ícone, service worker com página `/offline` e aviso de conexão.
+- **API de sync** (`/api/v1/sync`):
+  - `GET /pull?since=<seq>&limit=500&farm_id=` — change feed incremental com RLS;
+  - `POST /push` — lote idempotente de pesagem e diário de campo, com resultado por item (`applied`, `duplicate`, `rejected`);
+  - `org_id` opcional usa a organização ativa da sessão.
+- **Testes**: 14 casos cobrindo sessão, senha, onboarding por convite, idempotência, cursor e bloqueio de escrita entre organizações/fazendas.
+
+Ainda falta para fechar o R1: outbox com IndexedDB, telas de campo, pacote offline, conflitos de cadastro e testes de caos.
 
 ## Documentação
 

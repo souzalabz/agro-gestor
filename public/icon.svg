@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="AgroGestor">
+  <rect width="512" height="512" rx="104" fill="#275232"/>
+  <path d="M256 402c0-96 62-168 148-188-6 102-68 166-148 188Z" fill="#bcd8c1"/>
+  <path d="M256 402c0-77-49-134-119-150 5 81 54 132 119 150Z" fill="#f7f6f1" opacity="0.92"/>
+  <rect x="243" y="300" width="26" height="102" rx="13" fill="#f7f6f1"/>
+</svg>

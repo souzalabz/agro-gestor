@@ -220,3 +220,69 @@ export type MembershipRow = typeof membership.$inferSelect;
 export type InvitationRow = typeof invitation.$inferSelect;
 export type SessionRow = typeof session.$inferSelect;
 export type Role = (typeof membershipRole.enumValues)[number];
+
+export const weighingMethod = pgEnum("weighing_method", [
+  "scale",
+  "tape",
+  "estimate",
+]);
+
+export const weighing = pgTable("weighing", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  animalId: uuid("animal_id").notNull(),
+  lotId: uuid("lot_id"),
+  weightKg: numeric("weight_kg", { precision: 7, scale: 2 }).notNull(),
+  measuredAt: timestamp("measured_at", { withTimezone: true }).notNull(),
+  method: weighingMethod("method").notNull().default("scale"),
+  correctsId: uuid("corrects_id"),
+  note: text("note"),
+  deviceId: uuid("device_id"),
+  createdBy: uuid("created_by"),
+  clientMutationId: uuid("client_mutation_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const fieldNote = pgTable("field_note", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  fieldId: uuid("field_id"),
+  pastureId: uuid("pasture_id"),
+  lotId: uuid("lot_id"),
+  body: text("body").notNull(),
+  observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+  latitude: numeric("latitude", { precision: 9, scale: 6 }),
+  longitude: numeric("longitude", { precision: 9, scale: 6 }),
+  weather: jsonb("weather"),
+  deviceId: uuid("device_id"),
+  clientMutationId: uuid("client_mutation_id").notNull(),
+  rowVersion: bigint("row_version", { mode: "number" }).notNull().default(1),
+  createdBy: uuid("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const changeLog = pgTable("change_log", {
+  seq: bigint("seq", { mode: "number" })
+    .primaryKey()
+    .generatedAlwaysAsIdentity(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id"),
+  tableName: text("table_name").notNull(),
+  rowId: uuid("row_id").notNull(),
+  op: char("op", { length: 1 }).notNull(),
+  rowData: jsonb("row_data"),
+  changedBy: uuid("changed_by"),
+  changedAt: timestamp("changed_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

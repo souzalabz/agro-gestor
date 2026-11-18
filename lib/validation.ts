@@ -52,6 +52,8 @@ export const signupSchema = z.object({
     .max(120, "Nome muito longo."),
 });
 
+export const inviteSignupSchema = signupSchema.omit({ orgName: true });
+
 export const loginSchema = z.object({
   email: emailRequired,
   password: z.string().min(1, "Informe a senha."),

@@ -1,0 +1,279 @@
+import "server-only";
+import { and, asc, eq, gt } from "drizzle-orm";
+import { z } from "zod";
+import { asUser } from "@/db/pg";
+import { changeLog, fieldNote, weighing } from "@/db/schema";
+
+export const MAX_PUSH_BATCH = 50;
+export const MAX_PULL_LIMIT = 500;
+
+const weighingPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  animal_id: z.string().uuid(),
+  lot_id: z.string().uuid().nullish(),
+  weight_kg: z.coerce.number().positive().max(3000),
+  measured_at: z.coerce.date(),
+  method: z.enum(["scale", "tape", "estimate"]).optional(),
+  note: z.string().max(500).nullish(),
+  corrects_id: z.string().uuid().nullish(),
+});
+
+const fieldNotePayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  field_id: z.string().uuid().nullish(),
+  pasture_id: z.string().uuid().nullish(),
+  lot_id: z.string().uuid().nullish(),
+  body: z.string().trim().min(1).max(4000),
+  observed_at: z.coerce.date(),
+  latitude: z.coerce.number().min(-90).max(90).nullish(),
+  longitude: z.coerce.number().min(-180).max(180).nullish(),
+  weather: z.record(z.string(), z.unknown()).nullish(),
+});
+
+export const mutationSchema = z.object({
+  client_mutation_id: z.string().uuid(),
+  entity: z.enum(["weighing", "field_note"]),
+  op: z.literal("insert"),
+  payload: z.unknown(),
+});
+
+export const pushSchema = z.object({
+  org_id: z.string().uuid().optional(),
+  device_id: z.string().uuid().nullish(),
+  mutations: z.array(mutationSchema).min(1).max(MAX_PUSH_BATCH),
+});
+
+export type SyncMutation = z.infer<typeof mutationSchema>;
+
+export type PushItemResult = {
+  client_mutation_id: string;
+  status: "applied" | "duplicate" | "rejected";
+  id?: string;
+  code?: string;
+};
+
+export type PullChange = {
+  seq: number;
+  table: string;
+  op: string;
+  id: string;
+  row: unknown;
+  changed_at: Date;
+};
+
+function applied(id: string): PushItemResult {
+  return { client_mutation_id: "", status: "applied", id };
+}
+
+function rejected(
+  clientMutationId: string,
+  code: string,
+): PushItemResult {
+  return { client_mutation_id: clientMutationId, status: "rejected", code };
+}
+
+function describeError(error: unknown): { code: string; message: string } {
+  let current: unknown = error;
+  const messages: string[] = [];
+
+  for (let depth = 0; depth < 6 && current != null; depth += 1) {
+    if (typeof current !== "object") break;
+    const record = current as {
+      code?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+    if (typeof record.code === "string" && /^[0-9A-Z]{5}$/.test(record.code)) {
+      return { code: record.code, message: messages.join(" | ") };
+    }
+    if (typeof record.message === "string") messages.push(record.message);
+    current = record.cause;
+  }
+
+  return { code: "", message: messages.join(" | ") };
+}
+
+function errorCode(error: unknown): string {
+  const { code, message } = describeError(error);
+
+  if (code === "42501") return "FORBIDDEN";
+  if (code === "23503") return "INVALID_REFERENCE";
+  if (code === "23505") return "ALREADY_EXISTS";
+  if (code === "23514" || code === "23502") return "RULE_VIOLATION";
+
+  if (message.includes("row-level security")) return "FORBIDDEN";
+  if (message.includes("foreign key")) return "INVALID_REFERENCE";
+  if (message.includes("duplicate key")) return "ALREADY_EXISTS";
+  if (message.includes("check constraint")) return "RULE_VIOLATION";
+  return "INTERNAL";
+}
+
+async function insertWeighing(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = weighingPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(weighing)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        animalId: payload.animal_id,
+        lotId: payload.lot_id ?? null,
+        weightKg: String(payload.weight_kg),
+        measuredAt: payload.measured_at,
+        method: payload.method ?? "scale",
+        correctsId: payload.corrects_id ?? null,
+        note: payload.note ?? null,
+        deviceId,
+        clientMutationId: mutation.client_mutation_id,
+      })
+      .onConflictDoNothing()
+      .returning({ id: weighing.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function insertFieldNote(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = fieldNotePayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(fieldNote)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        fieldId: payload.field_id ?? null,
+        pastureId: payload.pasture_id ?? null,
+        lotId: payload.lot_id ?? null,
+        body: payload.body,
+        observedAt: payload.observed_at,
+        latitude:
+          payload.latitude === null || payload.latitude === undefined
+            ? null
+            : String(payload.latitude),
+        longitude:
+          payload.longitude === null || payload.longitude === undefined
+            ? null
+            : String(payload.longitude),
+        weather: payload.weather ?? null,
+        deviceId,
+        clientMutationId: mutation.client_mutation_id,
+      })
+      .onConflictDoNothing()
+      .returning({ id: fieldNote.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+export async function pushMutations(
+  userId: string,
+  orgId: string,
+  mutations: SyncMutation[],
+  deviceId: string | null = null,
+): Promise<PushItemResult[]> {
+  const results: PushItemResult[] = [];
+
+  for (const mutation of mutations) {
+    try {
+      const result =
+        mutation.entity === "weighing"
+          ? await insertWeighing(userId, orgId, mutation, deviceId)
+          : await insertFieldNote(userId, orgId, mutation, deviceId);
+      results.push(result);
+    } catch (error) {
+      results.push(
+        rejected(
+          mutation.client_mutation_id,
+          errorCode(error),
+        ),
+      );
+    }
+  }
+
+  return results;
+}
+
+export async function pullChanges(
+  userId: string,
+  orgId: string,
+  since: number,
+  farmId: string | null,
+  limit = MAX_PULL_LIMIT,
+): Promise<{ changes: PullChange[]; next_seq: number; has_more: boolean }> {
+  const rows = await asUser(userId, (db) =>
+    db
+      .select()
+      .from(changeLog)
+      .where(
+        and(
+          eq(changeLog.orgId, orgId),
+          gt(changeLog.seq, since),
+          farmId ? eq(changeLog.farmId, farmId) : undefined,
+        ),
+      )
+      .orderBy(asc(changeLog.seq))
+      .limit(limit + 1),
+  );
+
+  const hasMore = rows.length > limit;
+  const page = rows.slice(0, limit);
+
+  return {
+    changes: page.map((row) => ({
+      seq: Number(row.seq),
+      table: row.tableName,
+      op: row.op,
+      id: row.rowId,
+      row: row.rowData,
+      changed_at: row.changedAt,
+    })),
+    next_seq: Number(page[page.length - 1]?.seq ?? since),
+    has_more: hasMore,
+  };
+}

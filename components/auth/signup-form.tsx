@@ -8,12 +8,31 @@ import { Field, Input } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { EMPTY_FORM } from "@/lib/form";
 
-export function SignupForm({ next }: { next?: string }) {
+export function SignupForm({
+  next,
+  inviteToken,
+  inviteOrgName,
+}: {
+  next?: string;
+  inviteToken?: string;
+  inviteOrgName?: string;
+}) {
   const [state, action] = useActionState(signupAction, EMPTY_FORM);
 
   return (
     <form action={action} className="space-y-4">
       {next ? <input type="hidden" name="next" value={next} /> : null}
+      {inviteToken ? (
+        <input type="hidden" name="inviteToken" value={inviteToken} />
+      ) : null}
+
+      {inviteToken ? (
+        <Alert tone="info">
+          Você está criando a conta para entrar em{" "}
+          <strong>{inviteOrgName ?? "uma organização"}</strong>. O convite será
+          aceito automaticamente e o acesso vale para todas as fazendas.
+        </Alert>
+      ) : null}
 
       <Field label="Seu nome" htmlFor="fullName" required>
         <Input
@@ -25,19 +44,21 @@ export function SignupForm({ next }: { next?: string }) {
         />
       </Field>
 
-      <Field
-        label="Nome da fazenda ou empresa"
-        htmlFor="orgName"
-        hint="É o nome da conta que sua equipe vai acessar."
-        required
-      >
-        <Input
-          id="orgName"
-          name="orgName"
-          placeholder="Fazenda Boa Vista"
+      {inviteToken ? null : (
+        <Field
+          label="Nome da fazenda ou empresa"
+          htmlFor="orgName"
+          hint="É o nome da conta que sua equipe vai acessar."
           required
-        />
-      </Field>
+        >
+          <Input
+            id="orgName"
+            name="orgName"
+            placeholder="Fazenda Boa Vista"
+            required
+          />
+        </Field>
+      )}
 
       <Field label="E-mail" htmlFor="email" required>
         <Input
@@ -76,7 +97,13 @@ export function SignupForm({ next }: { next?: string }) {
       <p className="text-center text-sm text-muted">
         Já tem conta?{" "}
         <Link
-          href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"}
+          href={
+            inviteToken
+              ? `/login?next=${encodeURIComponent(`/convite/${inviteToken}`)}`
+              : next
+                ? `/login?next=${encodeURIComponent(next)}`
+                : "/login"
+          }
           className="font-medium text-brand-700 hover:underline"
         >
           Entrar

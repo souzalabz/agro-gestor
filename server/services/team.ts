@@ -10,6 +10,7 @@ import {
   membershipFarm,
   organization,
   session,
+  type InvitationRow,
   type Role,
 } from "@/db/schema";
 import { ServiceError } from "@/lib/form";
@@ -119,6 +120,17 @@ export async function inviteMember(
   }
 }
 
+export async function findInvitationByToken(
+  token: string,
+): Promise<InvitationRow | null> {
+  const rows = await getDb()
+    .select()
+    .from(invitation)
+    .where(eq(invitation.tokenHash, hashToken(token)))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
 export async function getInvitationPreview(token: string): Promise<{
   email: string;
   role: Role;
@@ -157,17 +169,11 @@ export async function acceptInvitation(
   token: string,
 ): Promise<{ ok: true; orgId: string } | { ok: false; error: string }> {
   const db = getDb();
-  const rows = await db
-    .select()
-    .from(invitation)
-    .where(eq(invitation.tokenHash, hashToken(token)))
-    .limit(1);
+  const invite = await findInvitationByToken(token);
 
-  if (rows.length === 0) {
+  if (!invite) {
     return { ok: false, error: "Convite inválido ou já utilizado." };
   }
-
-  const invite = rows[0];
 
   if (invite.status !== "pending") {
     return { ok: false, error: "Convite inválido ou já utilizado." };

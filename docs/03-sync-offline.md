@@ -4,6 +4,9 @@
 > Pré-requisitos: `01-arquitetura.md` §7, `02-dominio.md` §3 (Device/Sync) e §5 (Offline)
 > Regra do produto: **a fazenda não tem sinal, o app precisa funcionar mesmo assim.**
 
+> **Implementado até agora (R1 parcial):** pull por `change_log` com cursor `seq`, push idempotente de `weighing` e `field_note`, RLS aplicada no sync, service worker de shell e página offline.
+> **Ainda falta:** outbox/IndexedDB no cliente, `stock_movement` e `field_operation` no push, pacote de bootstrap, conflitos de cadastro e testes de caos. A especificação abaixo continua sendo o alvo.
+
 ## 1. Objetivos e não-objetivos
 
 ### 1.1 Objetivos

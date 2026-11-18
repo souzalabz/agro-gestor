@@ -8,7 +8,7 @@ import {
   startSessionCookie,
 } from "@/lib/auth";
 import type { FormState } from "@/lib/form";
-import { loginSchema, signupSchema } from "@/lib/validation";
+import { loginSchema, signupSchema, inviteSignupSchema } from "@/lib/validation";
 import { login, logout, signup } from "@/server/services/auth";
 
 function text(formData: FormData, key: string): string {
@@ -24,18 +24,30 @@ export async function signupAction(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const parsed = signupSchema.safeParse({
+  const inviteToken = text(formData, "inviteToken");
+  const base = {
     fullName: text(formData, "fullName"),
     email: text(formData, "email"),
     password: text(formData, "password"),
     orgName: text(formData, "orgName"),
-  });
+  };
+
+  const parsed = inviteToken
+    ? inviteSignupSchema.safeParse(base)
+    : signupSchema.safeParse(base);
 
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Confira os dados." };
   }
 
-  const result = await signup(parsed.data);
+  const data = parsed.data as {
+    fullName: string;
+    email: string;
+    password: string;
+    orgName?: string;
+  };
+
+  const result = await signup(data, inviteToken || undefined);
   if (!result.ok) return { error: result.error };
 
   await startSessionCookie(result.token);
