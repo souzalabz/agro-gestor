@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Sprout } from "lucide-react";
-import { logoutAction } from "@/app/actions/auth";
+import { LogoutButton } from "@/components/auth/logout-button";
 import { AcceptInviteForm } from "@/components/team/accept-invite-form";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonClass } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button";
 import { getSession } from "@/lib/auth";
 import { ROLE_LABELS } from "@/lib/rbac";
 import { getInvitationPreview } from "@/server/services/team";
@@ -112,11 +112,9 @@ export default async function InvitePage({
                     Você está conectado como {session.user.email}. Este convite
                     vale para {preview.email}.
                   </Alert>
-                  <form action={logoutAction}>
-                    <Button type="submit" variant="secondary" className="w-full">
-                      Sair e entrar com outro e-mail
-                    </Button>
-                  </form>
+                  <LogoutButton variant="secondary" className="w-full">
+                    Sair e entrar com outro e-mail
+                  </LogoutButton>
                 </div>
               ) : (
                 <AcceptInviteForm token={token} />

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BookOpen,
   LayoutDashboard,
   MapPin,
   ScrollText,
@@ -14,6 +15,7 @@ import { cn } from "@/lib/utils";
 const items = [
   { href: "/painel", label: "Painel", icon: LayoutDashboard },
   { href: "/fazendas", label: "Fazendas", icon: MapPin },
+  { href: "/diario", label: "Diário", icon: BookOpen },
   { href: "/equipe", label: "Equipe", icon: Users },
   { href: "/auditoria", label: "Auditoria", icon: ScrollText },
   { href: "/configuracoes", label: "Configurações", icon: Settings },

@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
@@ -29,7 +34,9 @@ before(async () => {
   const { getRaw } = await import("../db/pg");
   const raw = getRaw();
 
-  for (const file of ["0001_r0.sql", "0002_r1.sql"]) {
+  for (const file of readdirSync(join(process.cwd(), "docs", "db"))
+    .filter((name) => name.endsWith(".sql"))
+    .sort()) {
     await raw.exec(
       readFileSync(join(process.cwd(), "docs", "db", file), "utf8"),
     );
@@ -213,4 +220,19 @@ test("pull respeita o cursor since", async () => {
   const empty = await pullChanges(U1, O1, cursor, null, 500);
   assert.equal(empty.changes.length, 0);
   assert.equal(empty.next_seq, cursor);
+});
+
+test("pull não expõe fazenda fora do escopo do membro", async () => {
+  const restricted = await pullChanges(U3, O1, 0, null, 500);
+
+  assert.ok(
+    restricted.changes.some(
+      (change) => change.table === "farm" && change.id === F1,
+    ),
+  );
+  assert.ok(
+    !restricted.changes.some(
+      (change) => change.table === "farm" && change.id === F3,
+    ),
+  );
 });

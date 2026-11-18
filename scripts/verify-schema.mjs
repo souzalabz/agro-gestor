@@ -14,9 +14,12 @@
  * Uso: npm run db:verify
  */
 import { PGlite } from '@electric-sql/pglite'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 
-const files = ['docs/db/0001_r0.sql', 'docs/db/0002_r1.sql']
+const files = readdirSync('docs/db')
+  .filter((file) => file.endsWith('.sql'))
+  .sort()
+  .map((file) => `docs/db/${file}`)
 const db = new PGlite()
 
 function ok(label) {

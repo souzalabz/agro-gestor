@@ -1,6 +1,6 @@
-import { logoutAction } from "@/app/actions/auth";
+import { LogoutButton } from "@/components/auth/logout-button";
 import { AppShell } from "@/components/app-shell";
-import { Button } from "@/components/ui/button";
+import { OfflineProvider } from "@/components/offline/offline-provider";
 import { requireSession } from "@/lib/auth";
 
 export default async function AppLayout({
@@ -19,15 +19,15 @@ export default async function AppLayout({
             Seu usuário não está em nenhuma organização ativa. Peça um convite
             ao administrador da fazenda ou crie uma nova conta.
           </p>
-          <form action={logoutAction} className="mt-5">
-            <Button type="submit" variant="secondary">
-              Sair
-            </Button>
-          </form>
+          <LogoutButton variant="secondary">Sair</LogoutButton>
         </div>
       </div>
     );
   }
 
-  return <AppShell session={session}>{children}</AppShell>;
+  return (
+    <OfflineProvider>
+      <AppShell session={session}>{children}</AppShell>
+    </OfflineProvider>
+  );
 }

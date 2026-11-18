@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
@@ -28,7 +33,9 @@ before(async () => {
   raw = pg.getRaw();
   closeDb = pg.closeDb;
 
-  for (const file of ["0001_r0.sql", "0002_r1.sql"]) {
+  for (const file of readdirSync(join(process.cwd(), "docs", "db"))
+    .filter((name) => name.endsWith(".sql"))
+    .sort()) {
     await raw.exec(
       readFileSync(join(process.cwd(), "docs", "db", file), "utf8"),
     );

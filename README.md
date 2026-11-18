@@ -94,13 +94,17 @@ O banco local fica em `.pglite/` (ignorado pelo git). Para usar Postgres, defina
 Já existe a fundação do offline:
 
 - **PWA**: manifest instalável, ícone, service worker com página `/offline` e aviso de conexão.
+- **Cliente offline (Dexie/IndexedDB)**: espelho de fazendas, talhões, pastos e diário; outbox persistente com UUIDv7; sincronização ao abrir o app, ao voltar a conexão, ao retomar a aba e a cada minuto; logout limpa os dados locais do aparelho.
+- **Diário de campo** (`/diario`): registra sem sinal, mostra `Pendente`/`Sincronizado`/`Falha`, permite sincronizar na hora e baixar os dados novamente.
+- **Chip de sincronização** no shell: offline, pendências, erro e “tudo sincronizado”.
 - **API de sync** (`/api/v1/sync`):
   - `GET /pull?since=<seq>&limit=500&farm_id=` — change feed incremental com RLS;
   - `POST /push` — lote idempotente de pesagem e diário de campo, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
-- **Testes**: 14 casos cobrindo sessão, senha, onboarding por convite, idempotência, cursor e bloqueio de escrita entre organizações/fazendas.
+- **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
+- **Testes**: 15 casos cobrindo sessão, senha, onboarding por convite, idempotência, cursor, escopo de fazenda e bloqueio de escrita entre organizações.
 
-Ainda falta para fechar o R1: outbox com IndexedDB, telas de campo, pacote offline, conflitos de cadastro e testes de caos.
+Ainda falta para fechar o R1: pesagem e estoque nas telas de campo, pacote de bootstrap dedicado, conflitos de cadastro e os testes de caos.
 
 ## Documentação
 

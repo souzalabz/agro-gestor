@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { LogOut, Sprout } from "lucide-react";
-import { logoutAction } from "@/app/actions/auth";
+import { Sprout } from "lucide-react";
+import { LogoutButton } from "@/components/auth/logout-button";
 import { switchOrgAction } from "@/app/actions/org";
 import { NavLinks } from "@/components/nav-links";
+import { SyncChip } from "@/components/offline/sync-chip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/field";
@@ -85,17 +86,7 @@ function UserBlock({ session }: { session: SessionContext }) {
         </p>
         <p className="truncate text-xs text-muted">{session.user.email}</p>
       </div>
-      <form action={logoutAction}>
-        <Button
-          type="submit"
-          variant="ghost"
-          size="sm"
-          aria-label="Sair da conta"
-          title="Sair"
-        >
-          <LogOut className="size-4" aria-hidden />
-        </Button>
-      </form>
+      <LogoutButton iconOnly />
     </div>
   );
 }
@@ -119,11 +110,9 @@ export function AppShell({
         <div className="mt-6 flex-1 overflow-y-auto">
           <NavLinks />
         </div>
-        <div className="mt-4 flex items-center justify-between border-t border-line pt-4 text-xs text-muted">
+        <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
+          <SyncChip />
           <Badge tone="neutral">R0</Badge>
-          <Link href="/configuracoes" className="hover:text-ink">
-            v0.1
-          </Link>
         </div>
         <div className="mt-4 border-t border-line pt-4">
           <UserBlock session={session} />
@@ -138,17 +127,11 @@ export function AppShell({
               <span className="max-w-36 truncate text-xs text-muted">
                 {session.active?.organization.name}
               </span>
-              <form action={logoutAction}>
-                <Button
-                  type="submit"
-                  variant="ghost"
-                  size="sm"
-                  aria-label="Sair da conta"
-                >
-                  <LogOut className="size-4" aria-hidden />
-                </Button>
-              </form>
+              <LogoutButton iconOnly />
             </div>
+          </div>
+          <div className="flex justify-end px-4 pb-1">
+            <SyncChip />
           </div>
           <NavLinks compact />
         </header>
