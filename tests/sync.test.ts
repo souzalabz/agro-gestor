@@ -598,6 +598,68 @@ test("edição concorrente gera conflito e permite resolução", async () => {
   assert.equal((newest.row as Record<string, unknown>).tag, "B001-B");
 });
 
+test("retry com conflict_id resolve o conflito de origem", async () => {
+  const before = await pullChanges(U1, O1, 0, null, 500);
+  const latest = [...before.changes]
+    .reverse()
+    .find((change) => change.table === "animal" && change.id === ANIMAL1);
+  assert.ok(latest);
+  const baseVersion = Number(
+    (latest.row as Record<string, unknown>).row_version,
+  );
+
+  const remote = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000002101",
+      entity: "animal_update",
+      op: "insert",
+      payload: {
+        id: ANIMAL1,
+        base_version: baseVersion,
+        tag: "B001-R1",
+      },
+    },
+  ]);
+  assert.equal(remote[0].status, "applied");
+  const remoteVersion = Number(remote[0].server?.row_version);
+  assert.ok(remoteVersion > baseVersion);
+
+  const conflict = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000002102",
+      entity: "animal_update",
+      op: "insert",
+      payload: {
+        id: ANIMAL1,
+        base_version: baseVersion,
+        tag: "B001-L1",
+      },
+    },
+  ]);
+  assert.equal(conflict[0].status, "conflict");
+  assert.ok(conflict[0].conflict_id);
+
+  const retry = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000002103",
+      entity: "animal_update",
+      op: "insert",
+      payload: {
+        id: ANIMAL1,
+        base_version: remoteVersion,
+        tag: "B001-L1",
+        conflict_id: conflict[0].conflict_id,
+      },
+    },
+  ]);
+  assert.equal(retry[0].status, "applied");
+
+  const pending = await listPendingConflicts(U1, O1);
+  assert.ok(
+    !pending.some((row) => row.id === conflict[0].conflict_id),
+  );
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

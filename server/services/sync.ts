@@ -22,6 +22,7 @@ import {
   item,
   lot,
   lotMembership,
+  membership,
   stockMovement,
   syncConflict,
   warehouse,
@@ -86,6 +87,7 @@ const animalMovePayloadSchema = z.object({
 const animalUpdatePayloadSchema = z.object({
   id: z.string().uuid(),
   base_version: z.coerce.number().int().min(1),
+  conflict_id: z.string().uuid().optional(),
   tag: z.string().trim().min(1).max(40).optional(),
   sex: z.enum(["male", "female"]).optional(),
   category: z.enum(["calf", "heifer", "steer", "bull", "cow", "ox"]).optional(),
@@ -998,6 +1000,29 @@ async function updateAnimal(
   });
 
   if (outcome.status === "applied") {
+    if (payload.conflict_id) {
+      // O usuário reaplicou a própria versão sobre o estado atual:
+      // o conflito de origem deixa de estar pendente.
+      await getDb()
+        .update(syncConflict)
+        .set({
+          status: "resolved_local",
+          resolution: {
+            resolved_by_retry: true,
+            row_version: Number(outcome.row.rowVersion),
+          },
+          resolvedBy: userId,
+          resolvedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(syncConflict.id, payload.conflict_id),
+            eq(syncConflict.orgId, orgId),
+            eq(syncConflict.status, "pending"),
+          ),
+        );
+    }
+
     const result: PushItemResult = {
       client_mutation_id: mutation.client_mutation_id,
       status: "applied",
@@ -1158,6 +1183,58 @@ export async function resolveConflict(
     }
     console.error("Falha ao resolver conflito:", error);
     return { ok: false, error: "Não foi possível resolver o conflito." };
+  }
+}
+
+export async function dismissConflict(
+  userId: string,
+  orgId: string,
+  conflictId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    const db = getDb();
+
+    const [membershipRow] = await db
+      .select({ id: membership.id })
+      .from(membership)
+      .where(
+        and(
+          eq(membership.userId, userId),
+          eq(membership.orgId, orgId),
+          eq(membership.status, "active"),
+        ),
+      )
+      .limit(1);
+
+    if (!membershipRow) {
+      return { ok: false, error: "Sem acesso a esta organização." };
+    }
+
+    const updated = await db
+      .update(syncConflict)
+      .set({
+        status: "resolved_server",
+        resolution: { dismissed_by_author: true },
+        resolvedBy: userId,
+        resolvedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(syncConflict.id, conflictId),
+          eq(syncConflict.orgId, orgId),
+          eq(syncConflict.status, "pending"),
+        ),
+      )
+      .returning({ id: syncConflict.id });
+
+    if (updated.length === 0) {
+      return { ok: false, error: "Conflito não encontrado ou já resolvido." };
+    }
+
+    return { ok: true };
+  } catch (error) {
+    console.error("Falha ao descartar conflito:", error);
+    return { ok: false, error: "Não foi possível descartar o conflito." };
   }
 }
 

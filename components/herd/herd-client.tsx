@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { Plus, RefreshCw } from "lucide-react";
+import { dismissConflictAction } from "@/app/actions/conflicts";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -203,7 +204,14 @@ export function HerdClient() {
   async function handleDiscardConflict(seq: number) {
     setConflictBusy(true);
     try {
-      await discardConflict(seq);
+      const conflictId = await discardConflict(seq);
+      if (conflictId) {
+        try {
+          await dismissConflictAction(conflictId);
+        } catch {
+          // Sem rede: o conflito do servidor fica para revisão do escritório.
+        }
+      }
       await load();
     } finally {
       setConflictBusy(false);

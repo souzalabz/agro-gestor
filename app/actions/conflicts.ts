@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/auth";
-import { resolveConflict } from "@/server/services/sync";
+import { dismissConflict, resolveConflict } from "@/server/services/sync";
 
 function text(formData: FormData, key: string): string {
   const value = formData.get(key);
@@ -22,6 +22,21 @@ export async function resolveConflictAction(formData: FormData): Promise<void> {
     session.active.membership.orgId,
     conflictId,
     mode,
+  );
+
+  revalidatePath("/conflitos");
+}
+
+export async function dismissConflictAction(
+  conflictId: string,
+): Promise<void> {
+  const session = await requireSession();
+  if (!session.active || !conflictId) return;
+
+  await dismissConflict(
+    session.user.id,
+    session.active.membership.orgId,
+    conflictId,
   );
 
   revalidatePath("/conflitos");

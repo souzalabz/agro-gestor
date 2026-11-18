@@ -100,7 +100,7 @@ Já existe a fundação do offline:
 - **Estoque** (`/estoque`): insumos, depósitos e movimentos de entrada/saída, com saldo calculado localmente e alerta de estoque mínimo.
 - **Lavoura** (`/lavoura`): cadastro de talhão e apontamento de operação (plantio, pulverização, adubação, colheita) por talhão, com área e observações, tudo offline.
 - **Bootstrap**: a primeira sincronização baixa cadastros + eventos recentes em um pacote único e segue pelo `last_seq`, sem varrer o change feed desde o início.
-- **Conflitos**: edição de animal com controle de versão (`row_version`); se outra pessoa alterar antes, o aparelho mostra o conflito, permite reaplicar com a versão atual e o escritório revisa em `/conflitos`.
+- **Conflitos**: edição de animal com controle de versão (`row_version`); se outra pessoa alterar antes, o aparelho mostra o conflito, permite reaplicar com a versão atual (o conflito de origem é encerrado) ou descartar (o registro é dispensado), e o escritório revisa em `/conflitos`.
 - **Chip de sincronização** no shell: offline, pendências, conflitos, erro e “tudo sincronizado”.
 - **API de sync** (`/api/v1/sync`):
   - `GET /pull?since=<seq>&limit=500&farm_id=` — change feed incremental com RLS;

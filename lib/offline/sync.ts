@@ -578,7 +578,11 @@ export async function retryAnimalConflict(seq: number): Promise<void> {
       id: uuidv7(),
       entity: "animal_update",
       op: "insert",
-      payload: { ...item.payload, base_version: serverVersion },
+      payload: {
+        ...item.payload,
+        base_version: serverVersion,
+        ...(item.conflict_id ? { conflict_id: item.conflict_id } : {}),
+      },
       client_mutation_id: uuidv7(),
       status: "pending",
       attempts: 0,
@@ -590,9 +594,11 @@ export async function retryAnimalConflict(seq: number): Promise<void> {
   void syncNow();
 }
 
-export async function discardConflict(seq: number): Promise<void> {
+export async function discardConflict(seq: number): Promise<string | null> {
   const db = getOfflineDb();
+  const item = await db.outbox.get(seq);
   await db.outbox.delete(seq);
+  return item?.entity === "animal_update" ? item.conflict_id ?? null : null;
 }
 
 async function flushPush(db: AgroDB): Promise<void> {

@@ -168,6 +168,8 @@ Se `complete` for `false` (eventos truncados), o cliente reinicia o cursor em 0 
 
 **Update de cadastro (implementado para `animal_update`)**: envia `base_version`. Se divergir da versão atual, o servidor não aplica, grava em `sync_conflict` e responde `status: "conflict"` com `server` (versão atual) e `conflict_id`. O cliente reverte a edição local e oferece reaplicar com a versão atual; o escritório decide em `/conflitos`.
 
+Quando a reaplicação vem com o `conflict_id` de origem, o servidor encerra esse conflito automaticamente como `resolved_local`. Ao descartar no aparelho, o conflito é marcado como `resolved_server` (dispensado), sem alterar o dado.
+
 ## 10. Segurança de transporte
 
 - HTTPS obrigatório em produção; HSTS.
