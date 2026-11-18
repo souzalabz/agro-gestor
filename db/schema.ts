@@ -7,6 +7,8 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
+  smallint,
   text,
   timestamp,
   uuid,
@@ -522,4 +524,48 @@ export const fieldOperation = pgTable("field_operation", {
     .notNull()
     .defaultNow(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const conflictStatus = pgEnum("conflict_status", [
+  "pending",
+  "resolved_local",
+  "resolved_server",
+  "merged",
+  "dismissed",
+]);
+
+export const idempotencyKey = pgTable(
+  "idempotency_key",
+  {
+    orgId: uuid("org_id").notNull(),
+    key: text("key").notNull(),
+    endpoint: text("endpoint").notNull(),
+    requestHash: text("request_hash").notNull(),
+    statusCode: smallint("status_code"),
+    response: jsonb("response"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.orgId, table.key] })],
+);
+
+export const syncConflict = pgTable("sync_conflict", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id"),
+  tableName: text("table_name").notNull(),
+  rowId: uuid("row_id").notNull(),
+  baseVersion: bigint("base_version", { mode: "number" }),
+  clientPayload: jsonb("client_payload").notNull(),
+  serverPayload: jsonb("server_payload").notNull(),
+  status: conflictStatus("status").notNull().default("pending"),
+  resolution: jsonb("resolution"),
+  resolvedBy: uuid("resolved_by"),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  deviceId: uuid("device_id"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
 });

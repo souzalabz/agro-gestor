@@ -61,6 +61,17 @@ export function SyncChip() {
     );
   }
 
+  if (snapshot.conflicts > 0) {
+    return (
+      <Link href="/rebanho" aria-label="Edições em conflito">
+        <Badge tone="danger">
+          <AlertTriangle className="mr-1 size-3" aria-hidden />
+          {snapshot.conflicts} conflito{snapshot.conflicts > 1 ? "s" : ""}
+        </Badge>
+      </Link>
+    );
+  }
+
   if (snapshot.error) {
     return (
       <Link href="/diario" aria-label="Erro de sincronização">

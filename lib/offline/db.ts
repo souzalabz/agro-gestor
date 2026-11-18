@@ -47,6 +47,7 @@ export type LocalAnimal = {
   category: AnimalCategory;
   birth_date: string | null;
   status: string;
+  row_version: number;
 };
 
 export type LocalWeighing = {
@@ -113,7 +114,8 @@ export type OutboxEntity =
   | "warehouse"
   | "stock_movement"
   | "field"
-  | "field_operation";
+  | "field_operation"
+  | "animal_update";
 
 export type OutboxItem = {
   seq?: number;
@@ -122,9 +124,11 @@ export type OutboxItem = {
   op: "insert";
   payload: Record<string, unknown>;
   client_mutation_id: string;
-  status: "pending" | "error";
+  status: "pending" | "error" | "conflict";
   attempts: number;
   last_error: string | null;
+  server_payload?: Record<string, unknown> | null;
+  conflict_id?: string | null;
   created_at: number;
 };
 

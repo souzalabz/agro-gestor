@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  AlertTriangle,
   Beef,
   BookOpen,
   LayoutDashboard,
@@ -24,6 +25,7 @@ const items = [
   { href: "/estoque", label: "Estoque", icon: Package },
   { href: "/equipe", label: "Equipe", icon: Users },
   { href: "/auditoria", label: "Auditoria", icon: ScrollText },
+  { href: "/conflitos", label: "Conflitos", icon: AlertTriangle },
   { href: "/configuracoes", label: "Configurações", icon: Settings },
 ];
 

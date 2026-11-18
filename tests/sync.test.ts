@@ -29,11 +29,15 @@ type SyncModule = typeof import("../server/services/sync");
 let pushMutations: SyncModule["pushMutations"];
 let pullChanges: SyncModule["pullChanges"];
 let bootstrapPackage: SyncModule["bootstrapPackage"];
+let listPendingConflicts: SyncModule["listPendingConflicts"];
+let resolveConflict: SyncModule["resolveConflict"];
 let closeDb: (() => Promise<void>) | undefined;
+type PgModule = typeof import("../db/pg");
+let raw: ReturnType<PgModule["getRaw"]>;
 
 before(async () => {
   const { getRaw } = await import("../db/pg");
-  const raw = getRaw();
+  raw = getRaw();
 
   for (const file of readdirSync(join(process.cwd(), "docs", "db"))
     .filter((name) => name.endsWith(".sql"))
@@ -75,6 +79,8 @@ before(async () => {
   pushMutations = sync.pushMutations;
   pullChanges = sync.pullChanges;
   bootstrapPackage = sync.bootstrapPackage;
+  listPendingConflicts = sync.listPendingConflicts;
+  resolveConflict = sync.resolveConflict;
   ({ closeDb } = await import("../db/pg"));
 });
 
@@ -514,6 +520,82 @@ test("bootstrap entrega pacote completo e respeita escopo", async () => {
   assert.ok(
     restricted.animals.every((row) => row.farm_id === F1),
   );
+});
+
+test("edição concorrente gera conflito e permite resolução", async () => {
+  const before = await pullChanges(U1, O1, 0, null, 500);
+  const latest = [...before.changes]
+    .reverse()
+    .find((change) => change.table === "animal" && change.id === ANIMAL1);
+  assert.ok(latest);
+  const baseVersion = Number(
+    (latest.row as Record<string, unknown>).row_version,
+  );
+
+  const first: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000002001",
+    entity: "animal_update",
+    op: "insert",
+    payload: {
+      id: ANIMAL1,
+      base_version: baseVersion,
+      tag: "B001-A",
+    },
+  };
+
+  const applied = await pushMutations(U1, O1, [first]);
+  assert.equal(applied[0].status, "applied");
+
+  const keys = await raw.query(
+    "select key, response, jsonb_typeof(response) as response_type from idempotency_key where key = $1",
+    [first.client_mutation_id],
+  );
+  assert.equal(keys.length, 1);
+  assert.equal(
+    (keys[0] as Record<string, unknown>).response_type,
+    "object",
+    JSON.stringify(keys[0]),
+  );
+
+  const retry = await pushMutations(U1, O1, [first]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const stale: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000002002",
+    entity: "animal_update",
+    op: "insert",
+    payload: {
+      id: ANIMAL1,
+      base_version: baseVersion,
+      tag: "B001-B",
+    },
+  };
+
+  const conflicted = await pushMutations(U1, O1, [stale]);
+  assert.equal(conflicted[0].status, "conflict");
+  assert.ok(conflicted[0].server);
+  assert.ok(conflicted[0].conflict_id);
+
+  const pending = await listPendingConflicts(U1, O1);
+  assert.ok(pending.some((row) => row.id === conflicted[0].conflict_id));
+
+  const restricted = await listPendingConflicts(U3, O1);
+  assert.equal(restricted.length, 0);
+
+  const resolved = await resolveConflict(
+    U1,
+    O1,
+    conflicted[0].conflict_id!,
+    "local",
+  );
+  assert.equal(resolved.ok, true);
+
+  const after = await pullChanges(U1, O1, 0, null, 500);
+  const newest = [...after.changes]
+    .reverse()
+    .find((change) => change.table === "animal" && change.id === ANIMAL1);
+  assert.ok(newest);
+  assert.equal((newest.row as Record<string, unknown>).tag, "B001-B");
 });
 
 test("pull entrega o change feed em ordem e apenas da organização", async () => {

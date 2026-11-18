@@ -10,6 +10,7 @@ import { uuidv7 } from "../uuid";
 
 export type SyncSnapshot = {
   pending: number;
+  conflicts: number;
   lastSyncAt: string | null;
   error: string | null;
   online: boolean;
@@ -25,9 +26,11 @@ type ChangeRow = {
 
 type PushResult = {
   client_mutation_id: string;
-  status: "applied" | "duplicate" | "rejected";
+  status: "applied" | "duplicate" | "rejected" | "conflict";
   id?: string;
   code?: string;
+  server?: Record<string, unknown>;
+  conflict_id?: string;
 };
 
 type BootstrapPayload = {
@@ -66,14 +69,16 @@ function emit(snapshot: SyncSnapshot): void {
 
 export async function getSyncSnapshot(): Promise<SyncSnapshot> {
   const db = getOfflineDb();
-  const [pending, lastSyncAt, lastError] = await Promise.all([
+  const [pending, conflicts, lastSyncAt, lastError] = await Promise.all([
     db.outbox.count(),
+    db.outbox.where("status").equals("conflict").count(),
     db.meta.get("lastSyncAt"),
     db.meta.get("lastError"),
   ]);
 
   return {
     pending,
+    conflicts,
     lastSyncAt: lastSyncAt?.value ?? null,
     error: lastError?.value ?? null,
     online: isOnline(),
@@ -145,6 +150,7 @@ export async function recordAnimal(input: {
     category: input.category,
     birth_date: birthDate,
     status: "active",
+    row_version: 1,
   };
 
   const item: OutboxItem = {
@@ -504,6 +510,91 @@ export async function recordStockMovement(input: {
   return id;
 }
 
+export async function updateAnimal(input: {
+  animalId: string;
+  tag?: string;
+  category?: AnimalCategory;
+  sex?: AnimalSex;
+  birthDate?: string | null;
+}): Promise<void> {
+  const db = getOfflineDb();
+  const current = await db.animals.get(input.animalId);
+  if (!current) throw new Error("Animal não encontrado no aparelho.");
+  if (!Number.isFinite(current.row_version) || current.row_version < 1) {
+    throw new Error("Sincronize o cadastro antes de editar.");
+  }
+
+  const payload: Record<string, unknown> = {
+    id: input.animalId,
+    base_version: current.row_version,
+  };
+  if (input.tag !== undefined) payload.tag = input.tag.trim();
+  if (input.category !== undefined) payload.category = input.category;
+  if (input.sex !== undefined) payload.sex = input.sex;
+  if (input.birthDate !== undefined) payload.birth_date = input.birthDate;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "animal_update",
+    op: "insert",
+    payload,
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.animals, db.outbox, async () => {
+    await db.animals.put({
+      ...current,
+      tag: input.tag !== undefined ? input.tag.trim() : current.tag,
+      category: input.category ?? current.category,
+      sex: input.sex ?? current.sex,
+      birth_date:
+        input.birthDate !== undefined
+          ? input.birthDate
+          : current.birth_date,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+}
+
+export async function retryAnimalConflict(seq: number): Promise<void> {
+  const db = getOfflineDb();
+  const item = await db.outbox.get(seq);
+  if (!item || item.entity !== "animal_update") return;
+
+  const serverVersion = Number(item.server_payload?.row_version ?? 0);
+  if (!serverVersion) return;
+
+  // Uma nova tentativa é uma mutação nova: id e client_mutation_id novos.
+  // Reutilizar a chave anterior faria o servidor devolver o conflito gravado.
+  await db.transaction("rw", db.outbox, async () => {
+    await db.outbox.delete(seq);
+    await db.outbox.add({
+      id: uuidv7(),
+      entity: "animal_update",
+      op: "insert",
+      payload: { ...item.payload, base_version: serverVersion },
+      client_mutation_id: uuidv7(),
+      status: "pending",
+      attempts: 0,
+      last_error: null,
+      created_at: Date.now(),
+    });
+  });
+
+  void syncNow();
+}
+
+export async function discardConflict(seq: number): Promise<void> {
+  const db = getOfflineDb();
+  await db.outbox.delete(seq);
+}
+
 async function flushPush(db: AgroDB): Promise<void> {
   const all = await db.outbox.toArray();
   const batch = all
@@ -553,6 +644,35 @@ async function flushPush(db: AgroDB): Promise<void> {
       await db.outbox.delete(item.seq);
       if (noteId) {
         await db.notes.update(noteId, { sync_state: "synced" });
+      }
+      continue;
+    }
+
+    if (result.status === "conflict") {
+      await db.outbox.update(item.seq, {
+        status: "conflict",
+        server_payload: result.server ?? null,
+        conflict_id: result.conflict_id ?? null,
+        attempts: item.attempts + 1,
+      });
+
+      const server = result.server;
+      if (
+        item.entity === "animal_update" &&
+        server &&
+        typeof server.id === "string"
+      ) {
+        await db.animals.put({
+          id: server.id,
+          farm_id: asText(server.farm_id),
+          lot_id: asNullableText(server.lot_id),
+          tag: asText(server.tag),
+          sex: asSex(server.sex),
+          category: asCategory(server.category),
+          birth_date: asNullableText(server.birth_date),
+          status: asText(server.status) || "active",
+          row_version: Number(server.row_version ?? 1),
+        });
       }
       continue;
     }
@@ -664,6 +784,7 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
             category: asCategory(row?.category),
             birth_date: asNullableText(row?.birth_date),
             status: asText(row?.status) || "active",
+            row_version: Number(row?.row_version ?? 1),
           });
         }
         break;

@@ -1,7 +1,18 @@
 import "server-only";
-import { and, asc, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
+import { createHash, randomUUID } from "node:crypto";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  isNull,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { z } from "zod";
-import { asUser, type Db } from "@/db/pg";
+import { asUser, getDb, type Db } from "@/db/pg";
+import { ServiceError } from "@/lib/form";
 import {
   animal,
   changeLog,
@@ -12,6 +23,7 @@ import {
   lot,
   lotMembership,
   stockMovement,
+  syncConflict,
   warehouse,
   weighing,
 } from "@/db/schema";
@@ -69,6 +81,18 @@ const animalMovePayloadSchema = z.object({
   animal_id: z.string().uuid(),
   lot_id: z.string().uuid(),
   moved_at: z.coerce.date().optional(),
+});
+
+const animalUpdatePayloadSchema = z.object({
+  id: z.string().uuid(),
+  base_version: z.coerce.number().int().min(1),
+  tag: z.string().trim().min(1).max(40).optional(),
+  sex: z.enum(["male", "female"]).optional(),
+  category: z.enum(["calf", "heifer", "steer", "bull", "cow", "ox"]).optional(),
+  birth_date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida.")
+    .nullish(),
 });
 
 const itemPayloadSchema = z.object({
@@ -137,6 +161,7 @@ export const mutationSchema = z.object({
     "stock_movement",
     "field",
     "field_operation",
+    "animal_update",
   ]),
   op: z.literal("insert"),
   payload: z.unknown(),
@@ -321,9 +346,11 @@ export async function bootstrapPackage(
 
 export type PushItemResult = {
   client_mutation_id: string;
-  status: "applied" | "duplicate" | "rejected";
+  status: "applied" | "duplicate" | "rejected" | "conflict";
   id?: string;
   code?: string;
+  server?: Record<string, unknown>;
+  conflict_id?: string;
 };
 
 export type PullChange = {
@@ -868,6 +895,272 @@ async function insertFieldOperation(
   };
 }
 
+function animalRowToPayload(
+  row: typeof animal.$inferSelect,
+): Record<string, unknown> {
+  return {
+    id: row.id,
+    farm_id: row.farmId,
+    lot_id: row.lotId,
+    tag: row.tag,
+    sex: row.sex,
+    category: row.category,
+    birth_date: row.birthDate,
+    status: row.status,
+    row_version: Number(row.rowVersion),
+  };
+}
+
+async function rememberMutation(
+  orgId: string,
+  mutation: SyncMutation,
+  statusCode: number,
+  response: PushItemResult,
+): Promise<void> {
+  const requestHash = createHash("sha256")
+    .update(JSON.stringify(mutation.payload))
+    .digest("hex");
+
+  await getDb().execute(
+    sql`insert into idempotency_key
+          (org_id, key, endpoint, request_hash, status_code, response, expires_at)
+        values
+          (${orgId}, ${mutation.client_mutation_id}, 'sync.push', ${requestHash},
+           ${statusCode}, ${JSON.stringify(response)}::jsonb,
+           now() + interval '7 days')
+        on conflict (org_id, key) do nothing`,
+  );
+}
+
+async function updateAnimal(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = animalUpdatePayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const seenRows = await rowsOf(
+    getDb(),
+    sql`select response from idempotency_key
+        where org_id = ${orgId} and key = ${mutation.client_mutation_id}
+        limit 1`,
+  );
+  const seenResponse = seenRows[0]?.response;
+
+  if (seenResponse && typeof seenResponse === "object") {
+    const stored = seenResponse as PushItemResult;
+    return stored.status === "applied"
+      ? { ...stored, status: "duplicate" }
+      : stored;
+  }
+  const values: Record<string, unknown> = {};
+  if (payload.tag !== undefined) values.tag = payload.tag;
+  if (payload.sex !== undefined) values.sex = payload.sex;
+  if (payload.category !== undefined) values.category = payload.category;
+  if (Object.prototype.hasOwnProperty.call(payload, "birth_date")) {
+    values.birthDate = payload.birth_date ?? null;
+  }
+
+  if (Object.keys(values).length === 0) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+
+  const outcome = await asUser(userId, async (db) => {
+    const updated = await db
+      .update(animal)
+      .set(values as Partial<typeof animal.$inferInsert>)
+      .where(
+        and(
+          eq(animal.id, payload.id),
+          eq(animal.orgId, orgId),
+          eq(animal.rowVersion, payload.base_version),
+        ),
+      )
+      .returning();
+
+    if (updated.length > 0) {
+      return { status: "applied" as const, row: updated[0] };
+    }
+
+    const [current] = await db
+      .select()
+      .from(animal)
+      .where(and(eq(animal.id, payload.id), eq(animal.orgId, orgId)))
+      .limit(1);
+
+    if (!current) return { status: "missing" as const };
+    return { status: "conflict" as const, row: current };
+  });
+
+  if (outcome.status === "applied") {
+    const result: PushItemResult = {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "applied",
+      id: payload.id,
+      server: animalRowToPayload(outcome.row),
+    };
+    await rememberMutation(orgId, mutation, 200, result);
+    return result;
+  }
+
+  if (outcome.status === "missing") {
+    const result = rejected(mutation.client_mutation_id, "NOT_FOUND");
+    await rememberMutation(orgId, mutation, 404, result);
+    return result;
+  }
+
+  const server = animalRowToPayload(outcome.row);
+  const conflictId = randomUUID();
+
+  await getDb()
+    .insert(syncConflict)
+    .values({
+      id: conflictId,
+      orgId,
+      farmId: outcome.row.farmId,
+      tableName: "animal",
+      rowId: payload.id,
+      baseVersion: payload.base_version,
+      clientPayload: { ...payload },
+      serverPayload: server,
+      status: "pending",
+      deviceId,
+    })
+    .onConflictDoNothing();
+
+  const result: PushItemResult = {
+    client_mutation_id: mutation.client_mutation_id,
+    status: "conflict",
+    id: payload.id,
+    server,
+    conflict_id: conflictId,
+  };
+
+  await rememberMutation(orgId, mutation, 409, result);
+  return result;
+}
+
+export async function listPendingConflicts(
+  userId: string,
+  orgId: string,
+): Promise<Array<typeof syncConflict.$inferSelect>> {
+  return asUser(userId, (db) =>
+    db
+      .select()
+      .from(syncConflict)
+      .where(
+        and(
+          eq(syncConflict.orgId, orgId),
+          eq(syncConflict.status, "pending"),
+        ),
+      )
+      .orderBy(desc(syncConflict.createdAt))
+      .limit(50),
+  );
+}
+
+export async function resolveConflict(
+  userId: string,
+  orgId: string,
+  conflictId: string,
+  mode: "local" | "server",
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await asUser(userId, async (db) => {
+      const [conflict] = await db
+        .select()
+        .from(syncConflict)
+        .where(
+          and(
+            eq(syncConflict.id, conflictId),
+            eq(syncConflict.orgId, orgId),
+          ),
+        )
+        .limit(1);
+
+      if (!conflict || conflict.status !== "pending") {
+        throw new ServiceError("Conflito não encontrado ou já resolvido.");
+      }
+
+      if (mode === "server") {
+        await db
+          .update(syncConflict)
+          .set({
+            status: "resolved_server",
+            resolvedBy: userId,
+            resolvedAt: new Date(),
+          })
+          .where(eq(syncConflict.id, conflictId));
+        return;
+      }
+
+      const payload = conflict.clientPayload as Record<string, unknown>;
+      const values: Record<string, unknown> = {};
+
+      if (typeof payload.tag === "string") values.tag = payload.tag;
+      if (payload.sex === "male" || payload.sex === "female") {
+        values.sex = payload.sex;
+      }
+      if (typeof payload.category === "string") {
+        values.category = payload.category;
+      }
+      if (Object.prototype.hasOwnProperty.call(payload, "birth_date")) {
+        values.birthDate = payload.birth_date ?? null;
+      }
+
+      if (Object.keys(values).length === 0) {
+        throw new ServiceError(
+          "A versão local não tem alterações aplicáveis.",
+        );
+      }
+
+      const updated = await db
+        .update(animal)
+        .set(values as Partial<typeof animal.$inferInsert>)
+        .where(
+          and(
+            eq(animal.id, conflict.rowId),
+            eq(animal.orgId, orgId),
+          ),
+        )
+        .returning({ rowVersion: animal.rowVersion });
+
+      if (updated.length === 0) {
+        throw new ServiceError("Animal não encontrado.");
+      }
+
+      await db
+        .update(syncConflict)
+        .set({
+          status: "resolved_local",
+          resolution: { row_version: Number(updated[0].rowVersion) },
+          resolvedBy: userId,
+          resolvedAt: new Date(),
+        })
+        .where(eq(syncConflict.id, conflictId));
+    });
+
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof ServiceError) {
+      return { ok: false, error: error.message };
+    }
+    if (error instanceof Error && error.message.includes("row-level security")) {
+      return {
+        ok: false,
+        error: "Seu perfil não permite resolver conflitos.",
+      };
+    }
+    console.error("Falha ao resolver conflito:", error);
+    return { ok: false, error: "Não foi possível resolver o conflito." };
+  }
+}
+
 export async function pushMutations(
   userId: string,
   orgId: string,
@@ -902,12 +1195,19 @@ export async function pushMutations(
                               mutation,
                               deviceId,
                             )
-                          : await insertFieldNote(
-                              userId,
-                              orgId,
-                              mutation,
-                              deviceId,
-                            );
+                          : mutation.entity === "animal_update"
+                            ? await updateAnimal(
+                                userId,
+                                orgId,
+                                mutation,
+                                deviceId,
+                              )
+                            : await insertFieldNote(
+                                userId,
+                                orgId,
+                                mutation,
+                                deviceId,
+                              );
       results.push(result);
     } catch (error) {
       results.push(

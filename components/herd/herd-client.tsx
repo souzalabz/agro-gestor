@@ -30,14 +30,18 @@ import {
   type LocalFarm,
   type LocalLot,
   type LocalWeighing,
+  type OutboxItem,
 } from "@/lib/offline/db";
 import {
+  discardConflict,
   getSyncSnapshot,
   moveAnimal,
   recordAnimal,
   recordLot,
   recordWeighing,
+  retryAnimalConflict,
   syncNow,
+  updateAnimal,
   type SyncSnapshot,
 } from "@/lib/offline/sync";
 
@@ -46,6 +50,7 @@ type HerdData = {
   animals: LocalAnimal[];
   lots: LocalLot[];
   weighings: LocalWeighing[];
+  conflicts: OutboxItem[];
   pendingAnimalIds: Set<string>;
   failedAnimalIds: Set<string>;
   snapshot: SyncSnapshot;
@@ -111,6 +116,11 @@ export function HerdClient() {
       animals: animals.sort((a, b) => a.tag.localeCompare(b.tag, "pt-BR")),
       lots,
       weighings,
+      conflicts: outbox.filter(
+        (item) =>
+          item.entity === "animal_update" &&
+          (item.status === "conflict" || item.status === "error"),
+      ),
       pendingAnimalIds,
       failedAnimalIds,
       snapshot,
@@ -175,6 +185,28 @@ export function HerdClient() {
       await load();
     } finally {
       setBusy(false);
+    }
+  }
+
+  const [conflictBusy, setConflictBusy] = useState(false);
+
+  async function handleRetryConflict(seq: number) {
+    setConflictBusy(true);
+    try {
+      await retryAnimalConflict(seq);
+      await load();
+    } finally {
+      setConflictBusy(false);
+    }
+  }
+
+  async function handleDiscardConflict(seq: number) {
+    setConflictBusy(true);
+    try {
+      await discardConflict(seq);
+      await load();
+    } finally {
+      setConflictBusy(false);
     }
   }
 
@@ -387,6 +419,71 @@ export function HerdClient() {
             </Button>
           </CardContent>
         </Card>
+
+        {data.conflicts.length > 0 ? (
+          <Card className="border-amber-300">
+            <CardHeader>
+              <CardTitle>Edições em conflito</CardTitle>
+              <CardDescription>
+                Outra pessoa alterou o mesmo animal antes de você. Reaplique com
+                a versão atual ou descarte.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="space-y-3">
+                {data.conflicts.map((item) => {
+                  const animalId = String(item.payload.id ?? "");
+                  const animal = data.animals.find(
+                    (candidate) => candidate.id === animalId,
+                  );
+
+                  return (
+                    <li
+                      key={item.seq ?? item.id}
+                      className="rounded-lg border border-line px-3 py-2"
+                    >
+                      <p className="text-sm font-medium">
+                        Brinco {animal?.tag ?? "—"}
+                      </p>
+                      <p className="text-xs text-muted">
+                        {item.status === "conflict"
+                          ? "Sua alteração não foi aplicada porque o cadastro mudou em outro aparelho."
+                          : `Sua alteração não foi aplicada (${item.last_error ?? "erro"}).`}
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {item.status === "conflict" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={conflictBusy || item.seq === undefined}
+                            onClick={() =>
+                              item.seq !== undefined &&
+                              void handleRetryConflict(item.seq)
+                            }
+                          >
+                            Tentar novamente
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={conflictBusy || item.seq === undefined}
+                          onClick={() =>
+                            item.seq !== undefined &&
+                            void handleDiscardConflict(item.seq)
+                          }
+                        >
+                          Descartar
+                        </Button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </CardContent>
+          </Card>
+        ) : null}
       </div>
 
       <Card>
@@ -433,6 +530,7 @@ export function HerdClient() {
                     )}
                     onWeighed={load}
                     onMoved={load}
+                    onEdited={load}
                   />
                 );
               })}
@@ -455,6 +553,7 @@ function AnimalRow({
   lots,
   onWeighed,
   onMoved,
+  onEdited,
 }: {
   animal: LocalAnimal;
   farmName: string;
@@ -466,6 +565,7 @@ function AnimalRow({
   lots: LocalLot[];
   onWeighed: () => Promise<void>;
   onMoved: () => Promise<void>;
+  onEdited: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [weight, setWeight] = useState("");
@@ -475,6 +575,13 @@ function AnimalRow({
   const [selectedLot, setSelectedLot] = useState("");
   const [moveBusy, setMoveBusy] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editTag, setEditTag] = useState(animal.tag);
+  const [editCategory, setEditCategory] = useState<AnimalCategory>(
+    animal.category,
+  );
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   async function handleWeigh(event: FormEvent<HTMLFormElement>) {    event.preventDefault();
     setError(null);
@@ -502,8 +609,7 @@ function AnimalRow({
     }
   }
 
-  async function handleMove(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleMove(event: FormEvent<HTMLFormElement>) {    event.preventDefault();
     setMoveError(null);
 
     const targetLot = selectedLot || animal.lot_id || lots[0]?.id || "";
@@ -530,6 +636,31 @@ function AnimalRow({
       setMoveError("Não foi possível mover o animal.");
     } finally {
       setMoveBusy(false);
+    }
+  }
+
+  async function handleEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setEditError(null);
+
+    if (editTag.trim().length === 0) {
+      setEditError("Informe o brinco.");
+      return;
+    }
+
+    setEditBusy(true);
+    try {
+      await updateAnimal({
+        animalId: animal.id,
+        tag: editTag.trim(),
+        category: editCategory,
+      });
+      setEditOpen(false);
+      await onEdited();
+    } catch {
+      setEditError("Não foi possível salvar a edição.");
+    } finally {
+      setEditBusy(false);
     }
   }
 
@@ -573,6 +704,7 @@ function AnimalRow({
             size="sm"
             onClick={() => {
               setMoveOpen(false);
+              setEditOpen(false);
               setOpen((current) => !current);
             }}
             aria-expanded={open}
@@ -585,11 +717,25 @@ function AnimalRow({
             size="sm"
             onClick={() => {
               setOpen(false);
+              setEditOpen(false);
               setMoveOpen((current) => !current);
             }}
             aria-expanded={moveOpen}
           >
             {moveOpen ? "Fechar" : "Mover"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setOpen(false);
+              setMoveOpen(false);
+              setEditOpen((current) => !current);
+            }}
+            aria-expanded={editOpen}
+          >
+            {editOpen ? "Fechar" : "Editar"}
           </Button>
         </div>
       </div>
@@ -652,6 +798,59 @@ function AnimalRow({
           )}
           {moveError ? (
             <p className="text-xs text-red-700">{moveError}</p>
+          ) : null}
+        </form>
+      ) : null}
+
+      {editOpen ? (
+        <form onSubmit={handleEdit} className="mt-3 space-y-2">
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-32 flex-1">
+              <label
+                htmlFor={`edit-tag-${animal.id}`}
+                className="sr-only"
+              >
+                Brinco do animal
+              </label>
+              <Input
+                id={`edit-tag-${animal.id}`}
+                value={editTag}
+                onChange={(event) => setEditTag(event.target.value)}
+                maxLength={40}
+                placeholder="Brinco"
+              />
+            </div>
+            <div className="w-40">
+              <label
+                htmlFor={`edit-cat-${animal.id}`}
+                className="sr-only"
+              >
+                Categoria do animal
+              </label>
+              <Select
+                id={`edit-cat-${animal.id}`}
+                value={editCategory}
+                onChange={(event) =>
+                  setEditCategory(event.target.value as AnimalCategory)
+                }
+              >
+                {CATEGORY_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {CATEGORY_LABELS[option]}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <Button type="submit" size="sm" disabled={editBusy}>
+              {editBusy ? "Salvando…" : "Salvar"}
+            </Button>
+          </div>
+          <p className="text-[11px] text-muted">
+            Edição offline. Se outra pessoa alterar antes, você decide o que
+            manter.
+          </p>
+          {editError ? (
+            <p className="text-xs text-red-700">{editError}</p>
           ) : null}
         </form>
       ) : null}

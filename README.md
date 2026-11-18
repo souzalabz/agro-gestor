@@ -100,15 +100,16 @@ Já existe a fundação do offline:
 - **Estoque** (`/estoque`): insumos, depósitos e movimentos de entrada/saída, com saldo calculado localmente e alerta de estoque mínimo.
 - **Lavoura** (`/lavoura`): cadastro de talhão e apontamento de operação (plantio, pulverização, adubação, colheita) por talhão, com área e observações, tudo offline.
 - **Bootstrap**: a primeira sincronização baixa cadastros + eventos recentes em um pacote único e segue pelo `last_seq`, sem varrer o change feed desde o início.
-- **Chip de sincronização** no shell: offline, pendências, erro e “tudo sincronizado”.
+- **Conflitos**: edição de animal com controle de versão (`row_version`); se outra pessoa alterar antes, o aparelho mostra o conflito, permite reaplicar com a versão atual e o escritório revisa em `/conflitos`.
+- **Chip de sincronização** no shell: offline, pendências, conflitos, erro e “tudo sincronizado”.
 - **API de sync** (`/api/v1/sync`):
   - `GET /pull?since=<seq>&limit=500&farm_id=` — change feed incremental com RLS;
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 25 casos cobrindo sessão, senha, onboarding por convite, idempotência, cursor, bootstrap, escopo de fazenda, GMD, lote, estoque, lavoura e bloqueio de escrita entre organizações.
+- **Testes**: 26 casos cobrindo sessão, senha, onboarding por convite, idempotência, cursor, bootstrap, escopo de fazenda, GMD, lote, estoque, lavoura, conflito de edição e bloqueio de escrita entre organizações.
 
-Ainda falta para fechar o R1: conflitos de cadastro e os testes de caos.
+Ainda falta para fechar o R1: os testes de caos.
 
 ## Documentação
 

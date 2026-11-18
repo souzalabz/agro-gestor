@@ -166,6 +166,8 @@ Se `complete` for `false` (eventos truncados), o cliente reinicia o cursor em 0 
 - `delete`: envia `id` e `row_version`; servidor grava `deleted_at`.
 - Eventos append-only (`weighing`, `stock_movement`): apenas `insert`; correção é novo evento com `corrects_id` ou `adjust`.
 
+**Update de cadastro (implementado para `animal_update`)**: envia `base_version`. Se divergir da versão atual, o servidor não aplica, grava em `sync_conflict` e responde `status: "conflict"` com `server` (versão atual) e `conflict_id`. O cliente reverte a edição local e oferece reaplicar com a versão atual; o escritório decide em `/conflitos`.
+
 ## 10. Segurança de transporte
 
 - HTTPS obrigatório em produção; HSTS.
