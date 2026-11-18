@@ -15,6 +15,7 @@ import {
   Sprout,
   Syringe,
   Users,
+  Wheat,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +23,7 @@ const items = [
   { href: "/painel", label: "Painel", icon: LayoutDashboard },
   { href: "/fazendas", label: "Fazendas", icon: MapPin },
   { href: "/lavoura", label: "Lavoura", icon: Sprout },
+  { href: "/colheita", label: "Colheita", icon: Wheat },
   { href: "/diario", label: "Diário", icon: BookOpen },
   { href: "/rebanho", label: "Rebanho", icon: Beef },
   { href: "/sanidade", label: "Sanidade", icon: Syringe },

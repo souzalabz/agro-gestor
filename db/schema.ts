@@ -622,3 +622,22 @@ export const reproductionEvent = pgTable("reproduction_event", {
     .notNull()
     .defaultNow(),
 });
+
+export const harvest = pgTable("harvest", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  fieldId: uuid("field_id").notNull(),
+  seasonLabel: text("season_label").notNull(),
+  harvestedAt: timestamp("harvested_at", { withTimezone: true }).notNull(),
+  areaHa: numeric("area_ha", { precision: 10, scale: 2 }).notNull(),
+  quantity: numeric("quantity", { precision: 18, scale: 3 }).notNull(),
+  unit: text("unit").notNull().default("sc"),
+  notes: text("notes"),
+  deviceId: uuid("device_id"),
+  createdBy: uuid("created_by"),
+  clientMutationId: uuid("client_mutation_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

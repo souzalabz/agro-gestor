@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { gmdBetween } from "../lib/herd";
 import { healthReleaseDate, healthWithdrawalStatus } from "../lib/health";
+import { productivityScHa, toSacas } from "../lib/harvest";
 import { hashPassword, verifyPassword } from "../lib/password";
 import {
   createSessionToken,
@@ -111,4 +112,14 @@ test("carência: calcula data de liberação e estado", () => {
   assert.equal(after.under, false);
 
   assert.equal(healthReleaseDate(applied, 0), null);
+});
+
+test("colheita: converte unidades e calcula sc/ha", () => {
+  assert.equal(toSacas(1200, "sc"), 1200);
+  assert.equal(toSacas(60_000, "kg"), 1000);
+  assert.equal(toSacas(60, "t"), 1000);
+
+  assert.equal(productivityScHa(1200, "sc", 40), 30);
+  assert.equal(productivityScHa(60_000, "kg", 40), 25);
+  assert.equal(productivityScHa(1200, "sc", 0), null);
 });

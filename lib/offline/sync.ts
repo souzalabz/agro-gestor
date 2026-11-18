@@ -3,6 +3,7 @@ import {
   type AgroDB,
   type AnimalCategory,
   type AnimalSex,
+  type HarvestUnit,
   type HealthKind,
   type LocalNote,
   type OutboxItem,
@@ -718,6 +719,63 @@ export async function recordReproduction(input: {
   return id;
 }
 
+export async function recordHarvest(input: {
+  farmId: string;
+  fieldId: string;
+  seasonLabel: string;
+  areaHa: number;
+  quantity: number;
+  unit: HarvestUnit;
+  harvestedAt?: string;
+  notes?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const harvestedAt = input.harvestedAt ?? new Date().toISOString();
+  const seasonLabel = input.seasonLabel.trim();
+  const notes = input.notes?.trim() ? input.notes.trim() : null;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "harvest",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      field_id: input.fieldId,
+      season_label: seasonLabel,
+      harvested_at: harvestedAt,
+      area_ha: input.areaHa,
+      quantity: input.quantity,
+      unit: input.unit,
+      ...(notes ? { notes } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.harvests, db.outbox, async () => {
+    await db.harvests.put({
+      id,
+      farm_id: input.farmId,
+      field_id: input.fieldId,
+      season_label: seasonLabel,
+      harvested_at: harvestedAt,
+      area_ha: String(input.areaHa),
+      quantity: String(input.quantity),
+      unit: input.unit,
+      notes,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
 async function flushPush(db: AgroDB): Promise<void> {
   const all = await db.outbox.toArray();
   const batch = all
@@ -1058,6 +1116,25 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
           });
         }
         break;
+      case "harvest":
+        if (deleted) {
+          await db.harvests.delete(change.id);
+        } else {
+          await db.harvests.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            field_id: asText(row?.field_id),
+            season_label: asText(row?.season_label),
+            harvested_at:
+              asText(row?.harvested_at) || asText(row?.created_at),
+            area_ha: asText(row?.area_ha),
+            quantity: asText(row?.quantity),
+            unit:
+              row?.unit === "kg" || row?.unit === "t" ? row.unit : "sc",
+            notes: asNullableText(row?.notes),
+          });
+        }
+        break;
       default:
         break;
     }
@@ -1232,6 +1309,7 @@ export async function clearOfflineData(): Promise<void> {
       db.operations.clear(),
       db.healthEvents.clear(),
       db.reproductionEvents.clear(),
+      db.harvests.clear(),
       db.notes.clear(),
       db.outbox.clear(),
       db.meta.clear(),
@@ -1256,6 +1334,7 @@ export async function resetLocalData(): Promise<SyncSnapshot> {
     db.operations.clear(),
     db.healthEvents.clear(),
     db.reproductionEvents.clear(),
+    db.harvests.clear(),
     db.notes.clear(),
   ]);
   await db.meta.put({ key: "lastSeq", value: "0" });

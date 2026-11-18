@@ -19,6 +19,7 @@ import {
   field,
   fieldNote,
   fieldOperation,
+  harvest,
   healthEvent,
   item,
   lot,
@@ -182,6 +183,18 @@ const reproductionPayloadSchema = z.object({
   notes: z.string().max(1000).nullish(),
 });
 
+const harvestPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  field_id: z.string().uuid(),
+  season_label: z.string().trim().min(1).max(120),
+  harvested_at: z.coerce.date().optional(),
+  area_ha: z.coerce.number().positive().max(1_000_000),
+  quantity: z.coerce.number().positive().max(1_000_000_000),
+  unit: z.enum(["sc", "kg", "t"]).default("sc"),
+  notes: z.string().max(1000).nullish(),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
   entity: z.enum([
@@ -198,6 +211,7 @@ export const mutationSchema = z.object({
     "animal_update",
     "health_event",
     "reproduction_event",
+    "harvest",
   ]),
   op: z.literal("insert"),
   payload: z.unknown(),
@@ -1396,6 +1410,55 @@ async function insertReproductionEvent(
   };
 }
 
+async function insertHarvest(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = harvestPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(harvest)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        fieldId: payload.field_id,
+        seasonLabel: payload.season_label,
+        harvestedAt: payload.harvested_at ?? new Date(),
+        areaHa: String(payload.area_ha),
+        quantity: String(payload.quantity),
+        unit: payload.unit,
+        notes: payload.notes ?? null,
+        deviceId,
+        clientMutationId: mutation.client_mutation_id,
+      })
+      .onConflictDoNothing({
+        target: [harvest.orgId, harvest.clientMutationId],
+      })
+      .returning({ id: harvest.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
 export async function pushMutations(
   userId: string,
   orgId: string,
@@ -1451,12 +1514,19 @@ export async function pushMutations(
                                     mutation,
                                     deviceId,
                                   )
-                                : await insertFieldNote(
-                                    userId,
-                                    orgId,
-                                    mutation,
-                                    deviceId,
-                                  );
+                                : mutation.entity === "harvest"
+                                  ? await insertHarvest(
+                                      userId,
+                                      orgId,
+                                      mutation,
+                                      deviceId,
+                                    )
+                                  : await insertFieldNote(
+                                      userId,
+                                      orgId,
+                                      mutation,
+                                      deviceId,
+                                    );
       results.push(result);
     } catch (error) {
       results.push(

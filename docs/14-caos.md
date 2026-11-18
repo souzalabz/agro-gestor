@@ -38,7 +38,7 @@ Arquivos:
 | C17 | 5xx persistente | ⚠️ | `offline-chaos` C01/C17 | Fila sobrevive, mas sem backoff/dead letter |
 | C18 | Servidor reinicia no meio do lote | ✅ | `chaos` C18 | Item inválido não derruba os válidos |
 | C19 | Dois gatilhos simultâneos | ⚠️ | `offline-chaos` C19 | Single-flight no mesmo contexto; abas diferentes não têm leader election |
-| C20 | Migration do schema local | ✅ | `offline-chaos` C20 | v3 → v6 preserva dados e cria stores |
+| C20 | Migration do schema local | ✅ | `offline-chaos` C20 | v3 → v7 preserva dados e cria stores |
 
 Legenda: ✅ automatizado · ⚠️ automatizado parcialmente · ❌ lacuna conhecida.
 

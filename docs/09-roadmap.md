@@ -68,7 +68,7 @@ Critérios de saída:
 
 ## 5. R2 — Operação completa
 
-> **Em andamento:** sanidade com carência (`/sanidade`) e reprodução (`/reproducao`) entregues, ambas offline.
+> **Em andamento:** sanidade (`/sanidade`), reprodução (`/reproducao`) e colheita com fechamento de safra (`/colheita`) entregues, todas offline.
 
 - Agricultura: plantio, tratos, colheita, produtividade sc/ha, custo por talhão.
 - Pecuária: sanidade com carência, reprodução (cio, IATF, diagnóstico, parto), mortalidade, rotação de pasto.

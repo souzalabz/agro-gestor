@@ -763,6 +763,57 @@ test("push registra reprodução e bloqueia macho", async () => {
   assert.equal(denied[0].code, "RULE_VIOLATION");
 });
 
+test("push registra colheita com idempotência", async () => {
+  const harvestMutation: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000005001",
+    entity: "harvest",
+    op: "insert",
+    payload: {
+      id: "00000000-0000-4000-8000-000000005002",
+      farm_id: F1,
+      field_id: "00000000-0000-4000-8000-000000001001",
+      season_label: "Soja 25/26",
+      area_ha: 42.5,
+      quantity: 1200,
+      unit: "sc",
+    },
+  };
+
+  const applied = await pushMutations(U1, O1, [harvestMutation]);
+  assert.equal(applied[0].status, "applied");
+
+  const retry = await pushMutations(U1, O1, [harvestMutation]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const invalid = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000005003",
+      entity: "harvest",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000005004",
+        farm_id: F1,
+        field_id: "00000000-0000-4000-8000-000000001001",
+        season_label: "Soja 25/26",
+        area_ha: 0,
+        quantity: 10,
+        unit: "sc",
+      },
+    },
+  ]);
+  assert.equal(invalid[0].status, "rejected");
+  assert.equal(invalid[0].code, "VALIDATION_ERROR");
+
+  const page = await pullChanges(U1, O1, 0, null, 500);
+  const row = page.changes.find(
+    (change) =>
+      change.table === "harvest" &&
+      change.id === "00000000-0000-4000-8000-000000005002",
+  );
+  assert.ok(row);
+  assert.equal((row.row as Record<string, unknown>).season_label, "Soja 25/26");
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 
