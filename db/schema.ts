@@ -365,3 +365,81 @@ export const lotMembership = pgTable("lot_membership", {
     .notNull()
     .defaultNow(),
 });
+
+export const itemKind = pgEnum("item_kind", [
+  "input",
+  "fuel",
+  "feed",
+  "part",
+  "other",
+]);
+
+export const stockMovementKind = pgEnum("stock_movement_kind", [
+  "in",
+  "out",
+  "adjust",
+  "transfer_in",
+  "transfer_out",
+]);
+
+export const item = pgTable("item", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  categoryId: uuid("category_id"),
+  name: text("name").notNull(),
+  sku: text("sku"),
+  kind: itemKind("kind").notNull().default("input"),
+  unit: text("unit").notNull().default("kg"),
+  minStock: numeric("min_stock", { precision: 18, scale: 3 }),
+  avgCostCents: bigint("avg_cost_cents", { mode: "number" })
+    .notNull()
+    .default(0),
+  trackExpiry: boolean("track_expiry").notNull().default(false),
+  isActive: boolean("is_active").notNull().default(true),
+  rowVersion: bigint("row_version", { mode: "number" }).notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const warehouse = pgTable("warehouse", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  name: text("name").notNull(),
+  code: text("code"),
+  rowVersion: bigint("row_version", { mode: "number" }).notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const stockMovement = pgTable("stock_movement", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  warehouseId: uuid("warehouse_id").notNull(),
+  itemId: uuid("item_id").notNull(),
+  kind: stockMovementKind("kind").notNull(),
+  quantity: numeric("quantity", { precision: 18, scale: 3 }).notNull(),
+  unitCostCents: bigint("unit_cost_cents", { mode: "number" }),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  referenceType: text("reference_type"),
+  referenceId: uuid("reference_id"),
+  reason: text("reason"),
+  note: text("note"),
+  deviceId: uuid("device_id"),
+  createdBy: uuid("created_by"),
+  clientMutationId: uuid("client_mutation_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

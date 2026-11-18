@@ -267,6 +267,134 @@ export async function moveAnimal(input: {
   return id;
 }
 
+export async function recordItem(input: {
+  name: string;
+  unit: string;
+  minStock?: number | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const name = input.name.trim();
+  const minStock =
+    input.minStock === null || input.minStock === undefined
+      ? null
+      : String(input.minStock);
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "item",
+    op: "insert",
+    payload: {
+      id,
+      name,
+      unit: input.unit,
+      kind: "input",
+      ...(minStock !== null ? { min_stock: minStock } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.items, db.outbox, async () => {
+    await db.items.put({
+      id,
+      name,
+      unit: input.unit,
+      kind: "input",
+      min_stock: minStock,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+export async function recordWarehouse(input: {
+  farmId: string;
+  name: string;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const name = input.name.trim();
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "warehouse",
+    op: "insert",
+    payload: { id, farm_id: input.farmId, name },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.warehouses, db.outbox, async () => {
+    await db.warehouses.put({ id, farm_id: input.farmId, name });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+export async function recordStockMovement(input: {
+  farmId: string;
+  warehouseId: string;
+  itemId: string;
+  quantity: number;
+  kind?: "in" | "out";
+  reason?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const occurredAt = new Date().toISOString();
+  const kind = input.kind ?? "out";
+  const reason = input.reason?.trim() ? input.reason.trim() : null;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "stock_movement",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      warehouse_id: input.warehouseId,
+      item_id: input.itemId,
+      kind,
+      quantity: input.quantity,
+      occurred_at: occurredAt,
+      ...(reason ? { reason } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.stockMovements, db.outbox, async () => {
+    await db.stockMovements.put({
+      id,
+      farm_id: input.farmId,
+      warehouse_id: input.warehouseId,
+      item_id: input.itemId,
+      kind,
+      quantity: String(input.quantity),
+      occurred_at: occurredAt,
+      reason,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
 async function flushPush(db: AgroDB): Promise<void> {
   const all = await db.outbox.toArray();
   const batch = all
@@ -458,6 +586,46 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
           });
         }
         break;
+      case "item":
+        if (deleted) {
+          await db.items.delete(change.id);
+        } else {
+          await db.items.put({
+            id: change.id,
+            name: asText(row?.name),
+            unit: asText(row?.unit) || "un",
+            kind: asText(row?.kind) || "input",
+            min_stock: asNullableText(row?.min_stock),
+          });
+        }
+        break;
+      case "warehouse":
+        if (deleted) {
+          await db.warehouses.delete(change.id);
+        } else {
+          await db.warehouses.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            name: asText(row?.name),
+          });
+        }
+        break;
+      case "stock_movement":
+        if (deleted) {
+          await db.stockMovements.delete(change.id);
+        } else {
+          await db.stockMovements.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            warehouse_id: asText(row?.warehouse_id),
+            item_id: asText(row?.item_id),
+            kind: asText(row?.kind),
+            quantity: asText(row?.quantity),
+            occurred_at: asText(row?.occurred_at),
+            reason: asNullableText(row?.reason),
+          });
+        }
+        break;
       default:
         break;
     }
@@ -567,6 +735,9 @@ export async function clearOfflineData(): Promise<void> {
       db.lots.clear(),
       db.animals.clear(),
       db.weighings.clear(),
+      db.items.clear(),
+      db.warehouses.clear(),
+      db.stockMovements.clear(),
       db.notes.clear(),
       db.outbox.clear(),
       db.meta.clear(),
@@ -585,6 +756,9 @@ export async function resetLocalData(): Promise<SyncSnapshot> {
     db.lots.clear(),
     db.animals.clear(),
     db.weighings.clear(),
+    db.items.clear(),
+    db.warehouses.clear(),
+    db.stockMovements.clear(),
     db.notes.clear(),
   ]);
   await db.meta.put({ key: "lastSeq", value: "0" });

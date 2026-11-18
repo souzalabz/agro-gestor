@@ -334,6 +334,100 @@ test("movimentação de animal fora do escopo é rejeitada", async () => {
   assert.equal(denied[0].status, "rejected");
 });
 
+test("push cria item, depósito e baixa de estoque com idempotência", async () => {
+  const itemId = "00000000-0000-4000-8000-000000000901";
+  const warehouseId = "00000000-0000-4000-8000-000000000902";
+  const movementId = "00000000-0000-4000-8000-000000000903";
+
+  const created = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000904",
+      entity: "item",
+      op: "insert",
+      payload: {
+        id: itemId,
+        name: "Ureia",
+        unit: "kg",
+        kind: "input",
+        min_stock: 100,
+      },
+    },
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000905",
+      entity: "warehouse",
+      op: "insert",
+      payload: { id: warehouseId, farm_id: F1, name: "Depósito Sede" },
+    },
+  ]);
+  assert.equal(created[0].status, "applied");
+  assert.equal(created[1].status, "applied");
+
+  const movement: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000000906",
+    entity: "stock_movement",
+    op: "insert",
+    payload: {
+      id: movementId,
+      farm_id: F1,
+      warehouse_id: warehouseId,
+      item_id: itemId,
+      kind: "out",
+      quantity: 25,
+      reason: "Adubação de cobertura",
+    },
+  };
+
+  const out = await pushMutations(U1, O1, [movement]);
+  assert.equal(out[0].status, "applied");
+
+  const retry = await pushMutations(U1, O1, [movement]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const page = await pullChanges(U1, O1, 0, null, 500);
+  const movementChange = page.changes.find(
+    (change) => change.table === "stock_movement" && change.id === movementId,
+  );
+  assert.ok(movementChange);
+  assert.equal(
+    Number((movementChange.row as Record<string, unknown>).quantity),
+    25,
+  );
+});
+
+test("field worker não cria item, mas pode dar baixa no estoque", async () => {
+  const deniedItem = await pushMutations(U3, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000907",
+      entity: "item",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000000908",
+        name: "Item proibido",
+        unit: "kg",
+      },
+    },
+  ]);
+  assert.equal(deniedItem[0].status, "rejected");
+  assert.equal(deniedItem[0].code, "FORBIDDEN");
+
+  const movement = await pushMutations(U3, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000909",
+      entity: "stock_movement",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000000910",
+        farm_id: F1,
+        warehouse_id: "00000000-0000-4000-8000-000000000902",
+        item_id: "00000000-0000-4000-8000-000000000901",
+        kind: "out",
+        quantity: 5,
+      },
+    },
+  ]);
+  assert.equal(movement[0].status, "applied");
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

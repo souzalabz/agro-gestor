@@ -94,18 +94,19 @@ O banco local fica em `.pglite/` (ignorado pelo git). Para usar Postgres, defina
 Já existe a fundação do offline:
 
 - **PWA**: manifest instalável, ícone, service worker com página `/offline` e aviso de conexão.
-- **Cliente offline (Dexie/IndexedDB)**: espelho de fazendas, talhões, pastos, lotes, animais, pesagens e diário; outbox persistente com UUIDv7; sincronização ao abrir o app, ao voltar a conexão, ao retomar a aba e a cada minuto; logout limpa os dados locais do aparelho.
+- **Cliente offline (Dexie/IndexedDB)**: espelho de fazendas, talhões, pastos, lotes, animais, pesagens, insumos, depósitos, movimentos e diário; outbox persistente com UUIDv7; sincronização ao abrir o app, ao voltar a conexão, ao retomar a aba e a cada minuto; logout limpa os dados locais do aparelho.
 - **Diário de campo** (`/diario`): registra sem sinal, mostra `Pendente`/`Sincronizado`/`Falha`, permite sincronizar na hora e baixar os dados novamente.
 - **Rebanho** (`/rebanho`): cadastro de animal por brinco, cadastro de lote e movimentação de animal com histórico, todos offline, com GMD calculado no próprio aparelho.
+- **Estoque** (`/estoque`): insumos, depósitos e movimentos de entrada/saída, com saldo calculado localmente e alerta de estoque mínimo.
 - **Chip de sincronização** no shell: offline, pendências, erro e “tudo sincronizado”.
 - **API de sync** (`/api/v1/sync`):
   - `GET /pull?since=<seq>&limit=500&farm_id=` — change feed incremental com RLS;
-  - `POST /push` — lote idempotente de animal, lote, movimentação de animal, pesagem e diário de campo, com resultado por item (`applied`, `duplicate`, `rejected`);
+  - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, pesagem e diário de campo, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 20 casos cobrindo sessão, senha, onboarding por convite, idempotência, cursor, escopo de fazenda, GMD, movimentação de lote e bloqueio de escrita entre organizações.
+- **Testes**: 22 casos cobrindo sessão, senha, onboarding por convite, idempotência, cursor, escopo de fazenda, GMD, lote, estoque e bloqueio de escrita entre organizações.
 
-Ainda falta para fechar o R1: estoque nas telas de campo, operação agrícola, pacote de bootstrap dedicado, conflitos de cadastro e os testes de caos.
+Ainda falta para fechar o R1: operação agrícola, pacote de bootstrap dedicado, conflitos de cadastro e os testes de caos.
 
 ## Documentação
 

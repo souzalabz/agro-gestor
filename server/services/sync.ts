@@ -6,8 +6,11 @@ import {
   animal,
   changeLog,
   fieldNote,
+  item,
   lot,
   lotMembership,
+  stockMovement,
+  warehouse,
   weighing,
 } from "@/db/schema";
 
@@ -66,9 +69,45 @@ const animalMovePayloadSchema = z.object({
   moved_at: z.coerce.date().optional(),
 });
 
+const itemPayloadSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().trim().min(1).max(120),
+  unit: z.string().trim().min(1).max(20),
+  kind: z
+    .enum(["input", "fuel", "feed", "part", "other"])
+    .optional(),
+  min_stock: z.coerce.number().min(0).nullish(),
+});
+
+const warehousePayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  name: z.string().trim().min(1).max(120),
+});
+
+const stockMovementPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  warehouse_id: z.string().uuid(),
+  item_id: z.string().uuid(),
+  kind: z.enum(["in", "out"]).default("out"),
+  quantity: z.coerce.number().positive().max(1_000_000),
+  occurred_at: z.coerce.date().optional(),
+  reason: z.string().max(200).nullish(),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
-  entity: z.enum(["weighing", "field_note", "animal", "lot", "animal_move"]),
+  entity: z.enum([
+    "weighing",
+    "field_note",
+    "animal",
+    "lot",
+    "animal_move",
+    "item",
+    "warehouse",
+    "stock_movement",
+  ]),
   op: z.literal("insert"),
   payload: z.unknown(),
 });
@@ -411,6 +450,134 @@ async function moveAnimal(
   };
 }
 
+async function insertItem(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = itemPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(item)
+      .values({
+        id: payload.id,
+        orgId,
+        name: payload.name,
+        unit: payload.unit,
+        kind: payload.kind ?? "input",
+        minStock:
+          payload.min_stock === null || payload.min_stock === undefined
+            ? null
+            : String(payload.min_stock),
+      })
+      .onConflictDoNothing({ target: item.id })
+      .returning({ id: item.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function insertWarehouse(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = warehousePayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(warehouse)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        name: payload.name,
+      })
+      .onConflictDoNothing({ target: warehouse.id })
+      .returning({ id: warehouse.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function insertStockMovement(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = stockMovementPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+  const occurredAt = payload.occurred_at ?? new Date();
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(stockMovement)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        warehouseId: payload.warehouse_id,
+        itemId: payload.item_id,
+        kind: payload.kind,
+        quantity: String(payload.quantity),
+        occurredAt,
+        reason: payload.reason ?? null,
+        clientMutationId: mutation.client_mutation_id,
+      })
+      .onConflictDoNothing({
+        target: [stockMovement.orgId, stockMovement.clientMutationId],
+      })
+      .returning({ id: stockMovement.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
 export async function pushMutations(
   userId: string,
   orgId: string,
@@ -430,7 +597,13 @@ export async function pushMutations(
               ? await insertLot(userId, orgId, mutation)
               : mutation.entity === "animal_move"
                 ? await moveAnimal(userId, orgId, mutation)
-                : await insertFieldNote(userId, orgId, mutation, deviceId);
+                : mutation.entity === "item"
+                  ? await insertItem(userId, orgId, mutation)
+                  : mutation.entity === "warehouse"
+                    ? await insertWarehouse(userId, orgId, mutation)
+                    : mutation.entity === "stock_movement"
+                      ? await insertStockMovement(userId, orgId, mutation)
+                      : await insertFieldNote(userId, orgId, mutation, deviceId);
       results.push(result);
     } catch (error) {
       results.push(
