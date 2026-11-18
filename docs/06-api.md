@@ -131,9 +131,15 @@ O campo `org_id` é opcional; quando ausente, o servidor usa a organização ati
 - Cursor expirado (> 90 dias) retorna `410 GONE` → cliente zera e faz full resync.
 - Filtro por fazenda respeita `membership_farm`.
 
-### `GET /api/v1/sync/bootstrap?farm_id=...&manifest_version=0`
+### `GET /api/v1/sync/bootstrap`
 
-Pacote offline inicial (ver `03-sync-offline.md` §9): manifesto com versões, `last_seq` e páginas de cadastros por entidade. Re-baixável e idempotente.
+Pacote inicial de sincronização, implementado no R1:
+
+- devolve cadastros completos (fazendas, talhões, pastos, lotes, animais, insumos, depósitos);
+- devolve os eventos recentes de pesagem, estoque, operação e diário (limite de 2.000 por tabela);
+- devolve `last_seq` lido **antes** dos dados e `complete`.
+
+Se `complete` for `false` (eventos truncados), o cliente reinicia o cursor em 0 e deixa o pull incremental reaplicar tudo de forma idempotente. O pacote respeita o RLS do usuário (fazendas e membros com escopo recebem apenas o que podem ver).
 
 ## 7. Endpoints administrativos (internos)
 

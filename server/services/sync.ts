@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, eq, gt, isNull } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { asUser } from "@/db/pg";
+import { asUser, type Db } from "@/db/pg";
 import {
   animal,
   changeLog,
@@ -149,6 +149,175 @@ export const pushSchema = z.object({
 });
 
 export type SyncMutation = z.infer<typeof mutationSchema>;
+
+const BOOTSTRAP_EVENT_LIMIT = 2000;
+
+type Row = Record<string, unknown>;
+
+async function rowsOf(db: Db, query: SQL): Promise<Row[]> {
+  const result = (await db.execute(query)) as unknown as {
+    rows?: Row[];
+  };
+  return result.rows ?? [];
+}
+
+export type BootstrapPackage = {
+  last_seq: number;
+  complete: boolean;
+  farms: Row[];
+  fields: Row[];
+  pastures: Row[];
+  lots: Row[];
+  animals: Row[];
+  items: Row[];
+  warehouses: Row[];
+  weighings: Row[];
+  stock_movements: Row[];
+  field_operations: Row[];
+  field_notes: Row[];
+};
+
+/**
+ * Pacote inicial de sincronização: cadastros completos + eventos recentes.
+ *
+ * A ordem importa: `last_seq` é lido ANTES dos dados. Assim, qualquer mudança
+ * que aconteça durante a leitura será reaplicada pelo pull incremental
+ * (idempotente), e nada é perdido.
+ */
+export async function bootstrapPackage(
+  userId: string,
+  orgId: string,
+): Promise<BootstrapPackage> {
+  return asUser(userId, async (db) => {
+    const seqRows = await rowsOf(
+      db,
+      sql`select coalesce(max(seq), 0)::bigint as last_seq
+          from change_log
+          where org_id = ${orgId}`,
+    );
+    const lastSeq = Number(seqRows[0]?.last_seq ?? 0);
+
+    const [
+      farms,
+      fields,
+      pastures,
+      lots,
+      animals,
+      items,
+      warehouses,
+    ] = await Promise.all([
+      rowsOf(
+        db,
+        sql`select * from farm
+            where org_id = ${orgId} and deleted_at is null
+            order by name`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from field
+            where org_id = ${orgId} and deleted_at is null
+            order by name`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from pasture
+            where org_id = ${orgId} and deleted_at is null
+            order by name`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from lot
+            where org_id = ${orgId} and deleted_at is null
+            order by name`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from animal
+            where org_id = ${orgId} and deleted_at is null
+            order by tag nulls last`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from item
+            where org_id = ${orgId} and deleted_at is null
+            order by name`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from warehouse
+            where org_id = ${orgId} and deleted_at is null
+            order by name`,
+      ),
+    ]);
+
+    const [weighings, stockMovements, fieldOperations, fieldNotes] =
+      await Promise.all([
+        rowsOf(
+          db,
+          sql`select * from weighing
+              where org_id = ${orgId}
+              order by measured_at desc
+              limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
+        ),
+        rowsOf(
+          db,
+          sql`select * from stock_movement
+              where org_id = ${orgId}
+              order by occurred_at desc
+              limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
+        ),
+        rowsOf(
+          db,
+          sql`select * from field_operation
+              where org_id = ${orgId} and deleted_at is null
+              order by coalesce(started_at, created_at) desc
+              limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
+        ),
+        rowsOf(
+          db,
+          sql`select * from field_note
+              where org_id = ${orgId} and deleted_at is null
+              order by observed_at desc
+              limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
+        ),
+      ]);
+
+    const complete =
+      weighings.length <= BOOTSTRAP_EVENT_LIMIT &&
+      stockMovements.length <= BOOTSTRAP_EVENT_LIMIT &&
+      fieldOperations.length <= BOOTSTRAP_EVENT_LIMIT &&
+      fieldNotes.length <= BOOTSTRAP_EVENT_LIMIT;
+
+    if (weighings.length > BOOTSTRAP_EVENT_LIMIT) {
+      weighings.length = BOOTSTRAP_EVENT_LIMIT;
+    }
+    if (stockMovements.length > BOOTSTRAP_EVENT_LIMIT) {
+      stockMovements.length = BOOTSTRAP_EVENT_LIMIT;
+    }
+    if (fieldOperations.length > BOOTSTRAP_EVENT_LIMIT) {
+      fieldOperations.length = BOOTSTRAP_EVENT_LIMIT;
+    }
+    if (fieldNotes.length > BOOTSTRAP_EVENT_LIMIT) {
+      fieldNotes.length = BOOTSTRAP_EVENT_LIMIT;
+    }
+
+    return {
+      last_seq: lastSeq,
+      complete,
+      farms,
+      fields,
+      pastures,
+      lots,
+      animals,
+      items,
+      warehouses,
+      weighings,
+      stock_movements: stockMovements,
+      field_operations: fieldOperations,
+      field_notes: fieldNotes,
+    };
+  });
+}
 
 export type PushItemResult = {
   client_mutation_id: string;

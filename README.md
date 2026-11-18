@@ -99,15 +99,16 @@ Já existe a fundação do offline:
 - **Rebanho** (`/rebanho`): cadastro de animal por brinco, cadastro de lote e movimentação de animal com histórico, todos offline, com GMD calculado no próprio aparelho.
 - **Estoque** (`/estoque`): insumos, depósitos e movimentos de entrada/saída, com saldo calculado localmente e alerta de estoque mínimo.
 - **Lavoura** (`/lavoura`): cadastro de talhão e apontamento de operação (plantio, pulverização, adubação, colheita) por talhão, com área e observações, tudo offline.
+- **Bootstrap**: a primeira sincronização baixa cadastros + eventos recentes em um pacote único e segue pelo `last_seq`, sem varrer o change feed desde o início.
 - **Chip de sincronização** no shell: offline, pendências, erro e “tudo sincronizado”.
 - **API de sync** (`/api/v1/sync`):
   - `GET /pull?since=<seq>&limit=500&farm_id=` — change feed incremental com RLS;
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 24 casos cobrindo sessão, senha, onboarding por convite, idempotência, cursor, escopo de fazenda, GMD, lote, estoque, lavoura e bloqueio de escrita entre organizações.
+- **Testes**: 25 casos cobrindo sessão, senha, onboarding por convite, idempotência, cursor, bootstrap, escopo de fazenda, GMD, lote, estoque, lavoura e bloqueio de escrita entre organizações.
 
-Ainda falta para fechar o R1: pacote de bootstrap dedicado, conflitos de cadastro e os testes de caos.
+Ainda falta para fechar o R1: conflitos de cadastro e os testes de caos.
 
 ## Documentação
 

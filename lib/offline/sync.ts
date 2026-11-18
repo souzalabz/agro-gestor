@@ -30,9 +30,28 @@ type PushResult = {
   code?: string;
 };
 
+type BootstrapPayload = {
+  last_seq: number;
+  complete: boolean;
+  farms?: Row[];
+  fields?: Row[];
+  pastures?: Row[];
+  lots?: Row[];
+  animals?: Row[];
+  items?: Row[];
+  warehouses?: Row[];
+  weighings?: Row[];
+  stock_movements?: Row[];
+  field_operations?: Row[];
+  field_notes?: Row[];
+};
+
+type Row = Record<string, unknown>;
+
 let running = false;
 let clearing = false;
 let queued = false;
+let bootstrapping = false;
 
 function isOnline(): boolean {
   return typeof navigator === "undefined" ? true : navigator.onLine;
@@ -765,6 +784,49 @@ async function pullChanges(db: AgroDB): Promise<void> {
   }
 }
 
+async function bootstrapLocalData(): Promise<boolean> {
+  const db = getOfflineDb();
+
+  if (clearing) return false;
+
+  const response = await fetch("/api/v1/sync/bootstrap");
+  if (!response.ok) return false;
+
+  const payload = (await response.json()) as BootstrapPayload;
+  const changes: ChangeRow[] = [];
+
+  const add = (table: string, rows?: Row[]) => {
+    for (const row of rows ?? []) {
+      if (typeof row.id !== "string") continue;
+      changes.push({ seq: 0, table, op: "I", id: row.id, row });
+    }
+  };
+
+  add("farm", payload.farms);
+  add("field", payload.fields);
+  add("pasture", payload.pastures);
+  add("lot", payload.lots);
+  add("animal", payload.animals);
+  add("item", payload.items);
+  add("warehouse", payload.warehouses);
+  add("weighing", payload.weighings);
+  add("stock_movement", payload.stock_movements);
+  add("field_operation", payload.field_operations);
+  add("field_note", payload.field_notes);
+
+  await applyChanges(db, changes);
+
+  if (clearing) return false;
+
+  // Se o pacote foi truncado (eventos demais), voltamos o cursor para 0:
+  // o pull incremental reaplica tudo de forma idempotente.
+  const nextSeq = payload.complete ? Number(payload.last_seq) : 0;
+  await db.meta.put({ key: "lastSeq", value: String(nextSeq) });
+  await db.meta.put({ key: "bootstrapDone", value: "1" });
+
+  return true;
+}
+
 export async function syncNow(): Promise<SyncSnapshot> {
   if (running) {
     queued = true;
@@ -784,12 +846,28 @@ export async function syncNow(): Promise<SyncSnapshot> {
   try {
     // Auto-recuperação: cursor avançado com espelho vazio indica limpeza
     // interrompida ou corrida com logout. Força um novo full pull.
-    const [farmCount, cursorMeta] = await Promise.all([
+    const [farmCount, cursorMeta, bootstrapMeta] = await Promise.all([
       db.farms.count(),
       db.meta.get("lastSeq"),
+      db.meta.get("bootstrapDone"),
     ]);
     if (farmCount === 0 && Number(cursorMeta?.value ?? "0") > 0) {
       await db.meta.put({ key: "lastSeq", value: "0" });
+    }
+
+    if (
+      farmCount === 0 &&
+      bootstrapMeta?.value !== "1" &&
+      !bootstrapping
+    ) {
+      bootstrapping = true;
+      try {
+        await bootstrapLocalData();
+      } catch {
+        // Sem bootstrap, o pull incremental ainda preenche o espelho.
+      } finally {
+        bootstrapping = false;
+      }
     }
 
     await flushPush(db);

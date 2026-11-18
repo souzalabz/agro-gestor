@@ -28,6 +28,7 @@ type SyncModule = typeof import("../server/services/sync");
 
 let pushMutations: SyncModule["pushMutations"];
 let pullChanges: SyncModule["pullChanges"];
+let bootstrapPackage: SyncModule["bootstrapPackage"];
 let closeDb: (() => Promise<void>) | undefined;
 
 before(async () => {
@@ -73,6 +74,7 @@ before(async () => {
   const sync = await import("../server/services/sync");
   pushMutations = sync.pushMutations;
   pullChanges = sync.pullChanges;
+  bootstrapPackage = sync.bootstrapPackage;
   ({ closeDb } = await import("../db/pg"));
 });
 
@@ -494,6 +496,24 @@ test("field worker não cria talhão", async () => {
   ]);
   assert.equal(denied[0].status, "rejected");
   assert.equal(denied[0].code, "FORBIDDEN");
+});
+
+test("bootstrap entrega pacote completo e respeita escopo", async () => {
+  const pkg = await bootstrapPackage(U1, O1);
+
+  assert.ok(pkg.last_seq > 0);
+  assert.equal(pkg.complete, true);
+  assert.ok(pkg.farms.length >= 2);
+  assert.ok(pkg.fields.some((row) => row.name === "Talhão 7"));
+  assert.ok(pkg.animals.length >= 1);
+  assert.ok(pkg.items.some((row) => row.name === "Ureia"));
+
+  const restricted = await bootstrapPackage(U3, O1);
+  assert.ok(restricted.farms.every((row) => row.id === F1));
+  assert.ok(!restricted.farms.some((row) => row.id === F3));
+  assert.ok(
+    restricted.animals.every((row) => row.farm_id === F1),
+  );
 });
 
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
