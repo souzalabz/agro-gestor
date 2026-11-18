@@ -33,7 +33,9 @@ import {
 } from "@/lib/offline/db";
 import {
   getSyncSnapshot,
+  moveAnimal,
   recordAnimal,
+  recordLot,
   recordWeighing,
   syncNow,
   type SyncSnapshot,
@@ -75,6 +77,11 @@ export function HerdClient() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [lotFarmId, setLotFarmId] = useState("");
+  const [lotName, setLotName] = useState("");
+  const [lotMessage, setLotMessage] = useState<string | null>(null);
+  const [lotError, setLotError] = useState<string | null>(null);
+  const [lotBusy, setLotBusy] = useState(false);
 
   const load = useCallback(async () => {
     const db = getOfflineDb();
@@ -109,6 +116,7 @@ export function HerdClient() {
       snapshot,
     });
     setFarmId((current) => current || farms[0]?.id || "");
+    setLotFarmId((current) => current || farms[0]?.id || "");
   }, []);
 
   useEffect(() => {
@@ -167,6 +175,33 @@ export function HerdClient() {
       await load();
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleCreateLot(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLotMessage(null);
+    setLotError(null);
+
+    if (!lotFarmId) {
+      setLotError("Escolha a fazenda do lote.");
+      return;
+    }
+    if (lotName.trim().length === 0) {
+      setLotError("Informe o nome do lote.");
+      return;
+    }
+
+    setLotBusy(true);
+    try {
+      await recordLot({ farmId: lotFarmId, name: lotName.trim() });
+      setLotName("");
+      setLotMessage("Lote salvo neste aparelho. Vai sincronizar sozinho.");
+      await load();
+    } catch {
+      setLotError("Não foi possível salvar o lote.");
+    } finally {
+      setLotBusy(false);
     }
   }
 
@@ -283,6 +318,58 @@ export function HerdClient() {
         </Card>
 
         <Card>
+          <CardHeader>
+            <CardTitle>Novo lote</CardTitle>
+            <CardDescription>
+              Agrupe animais por pasto ou categoria. Funciona offline.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {data.farms.length === 0 ? (
+              <Alert tone="info">
+                Conecte-se e sincronize para carregar as fazendas antes de criar
+                lotes.
+              </Alert>
+            ) : (
+              <form onSubmit={handleCreateLot} className="space-y-3">
+                <Field label="Fazenda" htmlFor="lotFarm" required>
+                  <Select
+                    id="lotFarm"
+                    value={lotFarmId}
+                    onChange={(event) => setLotFarmId(event.target.value)}
+                  >
+                    {data.farms.map((farm) => (
+                      <option key={farm.id} value={farm.id}>
+                        {farm.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+
+                <Field label="Nome do lote" htmlFor="lotName" required>
+                  <Input
+                    id="lotName"
+                    value={lotName}
+                    onChange={(event) => setLotName(event.target.value)}
+                    placeholder="Ex.: Lote 4 · Recria"
+                    maxLength={120}
+                  />
+                </Field>
+
+                {lotError ? <Alert tone="error">{lotError}</Alert> : null}
+                {lotMessage ? (
+                  <Alert tone="success">{lotMessage}</Alert>
+                ) : null}
+
+                <Button type="submit" variant="secondary" disabled={lotBusy}>
+                  {lotBusy ? "Salvando…" : "Criar lote"}
+                </Button>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
           <CardContent className="flex flex-wrap items-center justify-between gap-2 pt-5">
             <div className="text-xs text-muted">
               {data.animals.length} animal(is) · {data.snapshot.pending}{" "}
@@ -341,7 +428,11 @@ export function HerdClient() {
                     gmd={gmd}
                     pending={data.pendingAnimalIds.has(animal.id)}
                     failed={data.failedAnimalIds.has(animal.id)}
+                    lots={data.lots.filter(
+                      (lot) => lot.farm_id === animal.farm_id,
+                    )}
                     onWeighed={load}
+                    onMoved={load}
                   />
                 );
               })}
@@ -361,7 +452,9 @@ function AnimalRow({
   gmd,
   pending,
   failed,
+  lots,
   onWeighed,
+  onMoved,
 }: {
   animal: LocalAnimal;
   farmName: string;
@@ -370,15 +463,20 @@ function AnimalRow({
   gmd: number | null;
   pending: boolean;
   failed: boolean;
+  lots: LocalLot[];
   onWeighed: () => Promise<void>;
+  onMoved: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [weight, setWeight] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [selectedLot, setSelectedLot] = useState("");
+  const [moveBusy, setMoveBusy] = useState(false);
+  const [moveError, setMoveError] = useState<string | null>(null);
 
-  async function handleWeigh(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleWeigh(event: FormEvent<HTMLFormElement>) {    event.preventDefault();
     setError(null);
 
     const value = Number(weight.replace(",", "."));
@@ -401,6 +499,37 @@ function AnimalRow({
       setError("Não foi possível salvar a pesagem.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleMove(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setMoveError(null);
+
+    const targetLot = selectedLot || animal.lot_id || lots[0]?.id || "";
+    if (!targetLot) {
+      setMoveError("Cadastre um lote antes de mover o animal.");
+      return;
+    }
+    if (targetLot === animal.lot_id) {
+      setMoveError("O animal já está neste lote.");
+      return;
+    }
+
+    setMoveBusy(true);
+    try {
+      await moveAnimal({
+        farmId: animal.farm_id,
+        animalId: animal.id,
+        lotId: targetLot,
+      });
+      setMoveOpen(false);
+      setSelectedLot("");
+      await onMoved();
+    } catch {
+      setMoveError("Não foi possível mover o animal.");
+    } finally {
+      setMoveBusy(false);
     }
   }
 
@@ -437,15 +566,32 @@ function AnimalRow({
           ) : null}
         </div>
 
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => setOpen((current) => !current)}
-          aria-expanded={open}
-        >
-          {open ? "Fechar" : "Pesar"}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setMoveOpen(false);
+              setOpen((current) => !current);
+            }}
+            aria-expanded={open}
+          >
+            {open ? "Fechar" : "Pesar"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setOpen(false);
+              setMoveOpen((current) => !current);
+            }}
+            aria-expanded={moveOpen}
+          >
+            {moveOpen ? "Fechar" : "Mover"}
+          </Button>
+        </div>
       </div>
 
       {open ? (
@@ -471,6 +617,42 @@ function AnimalRow({
             </Button>
           </div>
           {error ? <p className="text-xs text-red-700">{error}</p> : null}
+        </form>
+      ) : null}
+
+      {moveOpen ? (
+        <form onSubmit={handleMove} className="mt-3 space-y-2">
+          {lots.length === 0 ? (
+            <p className="text-xs text-muted">
+              Nenhum lote nesta fazenda. Crie um lote ao lado.
+            </p>
+          ) : (
+            <>
+              <label htmlFor={`lot-${animal.id}`} className="sr-only">
+                Lote de destino do brinco {animal.tag}
+              </label>
+              <div className="flex items-end gap-2">
+                <Select
+                  id={`lot-${animal.id}`}
+                  value={selectedLot || animal.lot_id || lots[0]?.id || ""}
+                  onChange={(event) => setSelectedLot(event.target.value)}
+                  className="flex-1"
+                >
+                  {lots.map((lot) => (
+                    <option key={lot.id} value={lot.id}>
+                      {lot.name}
+                    </option>
+                  ))}
+                </Select>
+                <Button type="submit" size="sm" disabled={moveBusy}>
+                  {moveBusy ? "Movendo…" : "Mover"}
+                </Button>
+              </div>
+            </>
+          )}
+          {moveError ? (
+            <p className="text-xs text-red-700">{moveError}</p>
+          ) : null}
         </form>
       ) : null}
     </li>

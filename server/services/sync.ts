@@ -1,8 +1,15 @@
 import "server-only";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { asUser } from "@/db/pg";
-import { animal, changeLog, fieldNote, weighing } from "@/db/schema";
+import {
+  animal,
+  changeLog,
+  fieldNote,
+  lot,
+  lotMembership,
+  weighing,
+} from "@/db/schema";
 
 export const MAX_PUSH_BATCH = 50;
 export const MAX_PULL_LIMIT = 500;
@@ -45,9 +52,23 @@ const animalPayloadSchema = z.object({
     .nullish(),
 });
 
+const lotPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  name: z.string().trim().min(1).max(120),
+});
+
+const animalMovePayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  animal_id: z.string().uuid(),
+  lot_id: z.string().uuid(),
+  moved_at: z.coerce.date().optional(),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
-  entity: z.enum(["weighing", "field_note", "animal"]),
+  entity: z.enum(["weighing", "field_note", "animal", "lot", "animal_move"]),
   op: z.literal("insert"),
   payload: z.unknown(),
 });
@@ -266,6 +287,130 @@ async function insertAnimal(
   };
 }
 
+async function insertLot(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = lotPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(lot)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        name: payload.name,
+      })
+      .onConflictDoNothing({ target: lot.id })
+      .returning({ id: lot.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function moveAnimal(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = animalMovePayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+  const movedAt = payload.moved_at ?? new Date();
+
+  const outcome = await asUser(userId, async (db) => {
+    const [animalRow] = await db
+      .select({ id: animal.id, farmId: animal.farmId })
+      .from(animal)
+      .where(and(eq(animal.id, payload.animal_id), eq(animal.orgId, orgId)))
+      .limit(1);
+
+    if (!animalRow || animalRow.farmId !== payload.farm_id) {
+      return "invalid" as const;
+    }
+
+    const [lotRow] = await db
+      .select({ id: lot.id, farmId: lot.farmId })
+      .from(lot)
+      .where(and(eq(lot.id, payload.lot_id), eq(lot.orgId, orgId)))
+      .limit(1);
+
+    if (!lotRow || lotRow.farmId !== animalRow.farmId) {
+      return "invalid" as const;
+    }
+
+    const [existing] = await db
+      .select({ id: lotMembership.id })
+      .from(lotMembership)
+      .where(eq(lotMembership.id, payload.id))
+      .limit(1);
+
+    if (existing) return "duplicate" as const;
+
+    await db
+      .update(lotMembership)
+      .set({ endedAt: movedAt })
+      .where(
+        and(
+          eq(lotMembership.animalId, payload.animal_id),
+          isNull(lotMembership.endedAt),
+        ),
+      );
+
+    await db.insert(lotMembership).values({
+      id: payload.id,
+      orgId,
+      farmId: animalRow.farmId,
+      animalId: payload.animal_id,
+      lotId: payload.lot_id,
+      startedAt: movedAt,
+    });
+
+    await db
+      .update(animal)
+      .set({ lotId: payload.lot_id })
+      .where(eq(animal.id, payload.animal_id));
+
+    return "applied" as const;
+  });
+
+  if (outcome === "duplicate") {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  if (outcome === "invalid") {
+    return rejected(mutation.client_mutation_id, "INVALID_REFERENCE");
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
 export async function pushMutations(
   userId: string,
   orgId: string,
@@ -281,7 +426,11 @@ export async function pushMutations(
           ? await insertWeighing(userId, orgId, mutation, deviceId)
           : mutation.entity === "animal"
             ? await insertAnimal(userId, orgId, mutation)
-            : await insertFieldNote(userId, orgId, mutation, deviceId);
+            : mutation.entity === "lot"
+              ? await insertLot(userId, orgId, mutation)
+              : mutation.entity === "animal_move"
+                ? await moveAnimal(userId, orgId, mutation)
+                : await insertFieldNote(userId, orgId, mutation, deviceId);
       results.push(result);
     } catch (error) {
       results.push(

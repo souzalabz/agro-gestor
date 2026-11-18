@@ -256,6 +256,84 @@ test("push cadastra animal e pesagem na sequência", async () => {
   assert.equal(denied[0].code, "FORBIDDEN");
 });
 
+test("push cria lote e move animal mantendo histórico", async () => {
+  const lotId = "00000000-0000-4000-8000-000000000801";
+  const moveId = "00000000-0000-4000-8000-000000000803";
+
+  const created = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000802",
+      entity: "lot",
+      op: "insert",
+      payload: { id: lotId, farm_id: F1, name: "Lote Teste" },
+    },
+  ]);
+  assert.equal(created[0].status, "applied");
+
+  const moved = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000804",
+      entity: "animal_move",
+      op: "insert",
+      payload: {
+        id: moveId,
+        farm_id: F1,
+        animal_id: ANIMAL1,
+        lot_id: lotId,
+      },
+    },
+  ]);
+  assert.equal(moved[0].status, "applied");
+
+  const retry = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000804",
+      entity: "animal_move",
+      op: "insert",
+      payload: {
+        id: moveId,
+        farm_id: F1,
+        animal_id: ANIMAL1,
+        lot_id: lotId,
+      },
+    },
+  ]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const page = await pullChanges(U1, O1, 0, null, 500);
+  const animalChange = [...page.changes]
+    .reverse()
+    .find((change) => change.table === "animal" && change.id === ANIMAL1);
+  assert.ok(animalChange);
+  assert.equal(
+    (animalChange.row as Record<string, unknown>).lot_id,
+    lotId,
+  );
+
+  const memberships = page.changes.filter(
+    (change) => change.table === "lot_membership" && change.id === moveId,
+  );
+  assert.equal(memberships.length, 1);
+});
+
+test("movimentação de animal fora do escopo é rejeitada", async () => {
+  const denied = await pushMutations(U3, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000000805",
+      entity: "animal_move",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000000806",
+        farm_id: F3,
+        animal_id: ANIMAL2,
+        lot_id: "00000000-0000-4000-8000-000000000801",
+      },
+    },
+  ]);
+
+  assert.equal(denied[0].status, "rejected");
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

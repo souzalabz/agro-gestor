@@ -160,8 +160,7 @@ export async function recordWeighing(input: {
   farmId: string;
   animalId: string;
   weightKg: number;
-}): Promise<string> {
-  const db = getOfflineDb();
+}): Promise<string> {  const db = getOfflineDb();
   const id = uuidv7();
   const measuredAt = new Date().toISOString();
 
@@ -193,6 +192,74 @@ export async function recordWeighing(input: {
 
   await db.transaction("rw", db.weighings, db.outbox, async () => {
     await db.weighings.put(weighing);
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+export async function recordLot(input: {
+  farmId: string;
+  name: string;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const name = input.name.trim();
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "lot",
+    op: "insert",
+    payload: { id, farm_id: input.farmId, name },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.lots, db.outbox, async () => {
+    await db.lots.put({ id, farm_id: input.farmId, name });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+export async function moveAnimal(input: {
+  farmId: string;
+  animalId: string;
+  lotId: string;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const movedAt = new Date().toISOString();
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "animal_move",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      animal_id: input.animalId,
+      lot_id: input.lotId,
+      moved_at: movedAt,
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.animals, db.outbox, async () => {
+    const animalRow = await db.animals.get(input.animalId);
+    if (animalRow) {
+      await db.animals.put({ ...animalRow, lot_id: input.lotId });
+    }
     await db.outbox.add(item);
   });
 

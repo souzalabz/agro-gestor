@@ -330,3 +330,38 @@ export const animal = pgTable("animal", {
     .defaultNow(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
 });
+
+export const lotStatus = pgEnum("lot_status", ["active", "closed"]);
+
+export const lot = pgTable("lot", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  pastureId: uuid("pasture_id"),
+  name: text("name").notNull(),
+  code: text("code"),
+  category: animalCategory("category"),
+  status: lotStatus("status").notNull().default("active"),
+  notes: text("notes"),
+  rowVersion: bigint("row_version", { mode: "number" }).notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const lotMembership = pgTable("lot_membership", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  animalId: uuid("animal_id").notNull(),
+  lotId: uuid("lot_id").notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

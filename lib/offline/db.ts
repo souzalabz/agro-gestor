@@ -67,7 +67,12 @@ export type LocalNote = {
   sync_state: NoteSyncState;
 };
 
-export type OutboxEntity = "field_note" | "weighing" | "animal";
+export type OutboxEntity =
+  | "field_note"
+  | "weighing"
+  | "animal"
+  | "lot"
+  | "animal_move";
 
 export type OutboxItem = {
   seq?: number;
