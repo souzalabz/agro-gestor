@@ -107,19 +107,20 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 44 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 45 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
-## R2 em andamento
+## R2 — operação completa
 
 - **Sanidade** (`/sanidade`): vacinação, vermifugação e tratamento por animal, com dose, data e **carência**; a data de liberação é calculada no aparelho, com badge “Carência até”, e o registro funciona offline.
 - **Reprodução** (`/reproducao`): cio, inseminação/IATF, diagnóstico de gestação (prenhe/vazia), parto e aborto por matriz; histórico local e sincronização offline.
 - **Estoque avançado** (`/estoque`): entrada com **custo unitário**, **transferência** entre depósitos (movimento duplo atômico) e **contagem de inventário** com ajuste calculado no servidor.
 - **Colheita** (`/colheita`): quantidade por talhão e safra, produtividade em **sc/ha** e fechamento automático por rótulo de safra (área, sacas e média).
-- Migrations `0004_health.sql` (sanidade), `0005_reproduction.sql` (reprodução) e `0006_harvest.sql` (colheita), com RLS por fazenda e change feed.
+- **Importação** (`/importar`): CSV de talhões, animais e estoque inicial, com prévia, validação linha a linha e entrada direta na fila offline.
+- Migrations `0004_health.sql`, `0005_reproduction.sql` e `0006_harvest.sql`, com RLS por fazenda e change feed.
 
-Próximo do R2: importação de planilhas para onboarding.
+Próximo: R3 — financeiro, custo por hectare e custo por arroba.
 
 ## Documentação
 

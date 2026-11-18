@@ -14,6 +14,7 @@ const PROTECTED = [
   "/equipe",
   "/auditoria",
   "/conflitos",
+  "/importar",
   "/configuracoes",
 ];
 
@@ -55,6 +56,7 @@ export const config = {
     "/equipe/:path*",
     "/auditoria/:path*",
     "/conflitos/:path*",
+    "/importar/:path*",
     "/configuracoes/:path*",
   ],
 };

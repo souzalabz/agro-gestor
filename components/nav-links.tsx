@@ -14,6 +14,7 @@ import {
   Settings,
   Sprout,
   Syringe,
+  Upload,
   Users,
   Wheat,
 } from "lucide-react";
@@ -32,6 +33,7 @@ const items = [
   { href: "/equipe", label: "Equipe", icon: Users },
   { href: "/auditoria", label: "Auditoria", icon: ScrollText },
   { href: "/conflitos", label: "Conflitos", icon: AlertTriangle },
+  { href: "/importar", label: "Importar", icon: Upload },
   { href: "/configuracoes", label: "Configurações", icon: Settings },
 ];
 

@@ -3,6 +3,13 @@ import test from "node:test";
 import { gmdBetween } from "../lib/herd";
 import { healthReleaseDate, healthWithdrawalStatus } from "../lib/health";
 import { productivityScHa, toSacas } from "../lib/harvest";
+import {
+  isHeaderRow,
+  normalizeCategory,
+  normalizeSex,
+  parseCsv,
+  parseDecimal,
+} from "../lib/import";
 import { hashPassword, verifyPassword } from "../lib/password";
 import {
   createSessionToken,
@@ -122,4 +129,25 @@ test("colheita: converte unidades e calcula sc/ha", () => {
   assert.equal(productivityScHa(1200, "sc", 40), 30);
   assert.equal(productivityScHa(60_000, "kg", 40), 25);
   assert.equal(productivityScHa(1200, "sc", 0), null);
+});
+
+test("importação: CSV, números e vocabulário do campo", () => {
+  const rows = parseCsv('nome;area_ha\n"Talhão 1";42,5\nTalhão 2;10');
+  assert.equal(rows.length, 3);
+  assert.equal(rows[1][0], "Talhão 1");
+  assert.equal(parseDecimal("42,5"), 42.5);
+  assert.equal(parseDecimal("1.200,5"), 1200.5);
+  assert.equal(parseDecimal("10"), 10);
+  assert.equal(parseDecimal("abc"), null);
+
+  assert.equal(normalizeSex("Fêmea"), "female");
+  assert.equal(normalizeSex("M"), "male");
+  assert.equal(normalizeSex("x"), null);
+
+  assert.equal(normalizeCategory("Novilha"), "heifer");
+  assert.equal(normalizeCategory("boi"), "ox");
+  assert.equal(normalizeCategory("x"), null);
+
+  assert.equal(isHeaderRow(["Nome", "Área"], ["nome", "area"]), true);
+  assert.equal(isHeaderRow(["Talhão 1", "42"], ["nome", "area"]), false);
 });
