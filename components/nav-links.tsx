@@ -12,6 +12,7 @@ import {
   ScrollText,
   Settings,
   Sprout,
+  Syringe,
   Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -22,6 +23,7 @@ const items = [
   { href: "/lavoura", label: "Lavoura", icon: Sprout },
   { href: "/diario", label: "Diário", icon: BookOpen },
   { href: "/rebanho", label: "Rebanho", icon: Beef },
+  { href: "/sanidade", label: "Sanidade", icon: Syringe },
   { href: "/estoque", label: "Estoque", icon: Package },
   { href: "/equipe", label: "Equipe", icon: Users },
   { href: "/auditoria", label: "Auditoria", icon: ScrollText },

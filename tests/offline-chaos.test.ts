@@ -53,7 +53,7 @@ async function addOutboxItem(db: AgroDB, entity: "field_note" | "animal") {
   });
 }
 
-test("C20: migração local v3 → v4 preserva dados e cria store de operações", async () => {
+test("C20: migração local v3 → v5 preserva dados e cria novos stores", async () => {
   const legacy = new Dexie("agrogestor");
   legacy.version(3).stores({
     farms: "id, name",
@@ -85,10 +85,11 @@ test("C20: migração local v3 → v4 preserva dados e cria store de operações
 
   const upgraded = new AgroDB();
   await upgraded.open();
-  assert.equal(upgraded.verno, 4);
+  assert.equal(upgraded.verno, 5);
   assert.equal(await upgraded.table("farms").count(), 1);
   assert.equal(await upgraded.table("outbox").count(), 1);
   assert.equal(await upgraded.table("operations").count(), 0);
+  assert.equal(await upgraded.table("healthEvents").count(), 0);
   upgraded.close();
 });
 

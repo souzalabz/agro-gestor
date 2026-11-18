@@ -569,3 +569,30 @@ export const syncConflict = pgTable("sync_conflict", {
     .notNull()
     .defaultNow(),
 });
+
+export const healthEventKind = pgEnum("health_event_kind", [
+  "vaccination",
+  "deworming",
+  "treatment",
+  "other",
+]);
+
+export const healthEvent = pgTable("health_event", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  animalId: uuid("animal_id"),
+  lotId: uuid("lot_id"),
+  kind: healthEventKind("kind").notNull(),
+  product: text("product").notNull(),
+  dose: text("dose"),
+  appliedAt: timestamp("applied_at", { withTimezone: true }).notNull(),
+  withdrawalDays: integer("withdrawal_days").notNull().default(0),
+  notes: text("notes"),
+  deviceId: uuid("device_id"),
+  createdBy: uuid("created_by"),
+  clientMutationId: uuid("client_mutation_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

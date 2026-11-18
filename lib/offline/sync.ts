@@ -3,6 +3,7 @@ import {
   type AgroDB,
   type AnimalCategory,
   type AnimalSex,
+  type HealthKind,
   type LocalNote,
   type OutboxItem,
 } from "./db";
@@ -601,6 +602,66 @@ export async function discardConflict(seq: number): Promise<string | null> {
   return item?.entity === "animal_update" ? item.conflict_id ?? null : null;
 }
 
+export async function recordHealthEvent(input: {
+  farmId: string;
+  animalId: string;
+  kind: HealthKind;
+  product: string;
+  dose?: string | null;
+  appliedAt?: string;
+  withdrawalDays?: number;
+  notes?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const appliedAt = input.appliedAt ?? new Date().toISOString();
+  const withdrawalDays = input.withdrawalDays ?? 0;
+  const product = input.product.trim();
+  const dose = input.dose?.trim() ? input.dose.trim() : null;
+  const notes = input.notes?.trim() ? input.notes.trim() : null;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "health_event",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      animal_id: input.animalId,
+      kind: input.kind,
+      product,
+      applied_at: appliedAt,
+      withdrawal_days: withdrawalDays,
+      ...(dose ? { dose } : {}),
+      ...(notes ? { notes } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.healthEvents, db.outbox, async () => {
+    await db.healthEvents.put({
+      id,
+      farm_id: input.farmId,
+      animal_id: input.animalId,
+      lot_id: null,
+      kind: input.kind,
+      product,
+      dose,
+      applied_at: appliedAt,
+      withdrawal_days: withdrawalDays,
+      notes,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
 async function flushPush(db: AgroDB): Promise<void> {
   const all = await db.outbox.toArray();
   const batch = all
@@ -720,6 +781,18 @@ function asCategory(value: unknown): AnimalCategory {
   return allowed.includes(value as AnimalCategory)
     ? (value as AnimalCategory)
     : "calf";
+}
+
+function asHealthKind(value: unknown): HealthKind {
+  const allowed: HealthKind[] = [
+    "vaccination",
+    "deworming",
+    "treatment",
+    "other",
+  ];
+  return allowed.includes(value as HealthKind)
+    ? (value as HealthKind)
+    : "other";
 }
 
 async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
@@ -874,6 +947,24 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
             kind: asText(row?.kind),
             area_ha: asNullableText(row?.area_ha),
             started_at: asText(row?.started_at) || asText(row?.created_at),
+            notes: asNullableText(row?.notes),
+          });
+        }
+        break;
+      case "health_event":
+        if (deleted) {
+          await db.healthEvents.delete(change.id);
+        } else {
+          await db.healthEvents.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            animal_id: asNullableText(row?.animal_id),
+            lot_id: asNullableText(row?.lot_id),
+            kind: asHealthKind(row?.kind),
+            product: asText(row?.product),
+            dose: asNullableText(row?.dose),
+            applied_at: asText(row?.applied_at) || asText(row?.created_at),
+            withdrawal_days: Number(row?.withdrawal_days ?? 0),
             notes: asNullableText(row?.notes),
           });
         }
@@ -1050,6 +1141,7 @@ export async function clearOfflineData(): Promise<void> {
       db.warehouses.clear(),
       db.stockMovements.clear(),
       db.operations.clear(),
+      db.healthEvents.clear(),
       db.notes.clear(),
       db.outbox.clear(),
       db.meta.clear(),
@@ -1072,6 +1164,7 @@ export async function resetLocalData(): Promise<SyncSnapshot> {
     db.warehouses.clear(),
     db.stockMovements.clear(),
     db.operations.clear(),
+    db.healthEvents.clear(),
     db.notes.clear(),
   ]);
   await db.meta.put({ key: "lastSeq", value: "0" });

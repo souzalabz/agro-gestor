@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { gmdBetween } from "../lib/herd";
+import { healthReleaseDate, healthWithdrawalStatus } from "../lib/health";
 import { hashPassword, verifyPassword } from "../lib/password";
 import {
   createSessionToken,
@@ -84,4 +85,30 @@ test("GMD: não calcula no mesmo dia ou sem histórico", () => {
   );
   assert.equal(gmdBetween(320, sameDay.toISOString(), null, null), null);
   assert.equal(gmdBetween(null, null, 300, start.toISOString()), null);
+});
+
+test("carência: calcula data de liberação e estado", () => {
+  const applied = "2026-01-01T12:00:00.000Z";
+  const release = healthReleaseDate(applied, 30);
+
+  assert.ok(release);
+  const days =
+    (release.getTime() - new Date(applied).getTime()) / 86_400_000;
+  assert.equal(Math.round(days), 30);
+
+  const during = healthWithdrawalStatus(
+    applied,
+    30,
+    new Date("2026-01-15T12:00:00Z").getTime(),
+  );
+  assert.equal(during.under, true);
+
+  const after = healthWithdrawalStatus(
+    applied,
+    30,
+    new Date("2026-02-15T12:00:00Z").getTime(),
+  );
+  assert.equal(after.under, false);
+
+  assert.equal(healthReleaseDate(applied, 0), null);
 });

@@ -660,6 +660,54 @@ test("retry com conflict_id resolve o conflito de origem", async () => {
   );
 });
 
+test("push registra sanidade com carência e reenvio é idempotente", async () => {
+  const eventId = "00000000-0000-4000-8000-000000003001";
+
+  const mutation: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000003002",
+    entity: "health_event",
+    op: "insert",
+    payload: {
+      id: eventId,
+      farm_id: F1,
+      animal_id: ANIMAL1,
+      kind: "deworming",
+      product: "Ivermectina 1%",
+      dose: "1 ml/50 kg",
+      withdrawal_days: 35,
+    },
+  };
+
+  const applied = await pushMutations(U1, O1, [mutation]);
+  assert.equal(applied[0].status, "applied");
+
+  const retry = await pushMutations(U1, O1, [mutation]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const invalid = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000003003",
+      entity: "health_event",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000003004",
+        farm_id: F1,
+        kind: "vaccination",
+        product: "Sem alvo",
+      },
+    },
+  ]);
+  assert.equal(invalid[0].status, "rejected");
+  assert.equal(invalid[0].code, "VALIDATION_ERROR");
+
+  const page = await pullChanges(U1, O1, 0, null, 500);
+  const row = page.changes.find(
+    (change) => change.table === "health_event" && change.id === eventId,
+  );
+  assert.ok(row);
+  assert.equal((row.row as Record<string, unknown>).withdrawal_days, 35);
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

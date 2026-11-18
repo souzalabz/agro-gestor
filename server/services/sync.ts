@@ -19,6 +19,7 @@ import {
   field,
   fieldNote,
   fieldOperation,
+  healthEvent,
   item,
   lot,
   lotMembership,
@@ -150,6 +151,19 @@ const fieldOperationPayloadSchema = z.object({
   notes: z.string().max(2000).nullish(),
 });
 
+const healthEventPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  animal_id: z.string().uuid().nullish(),
+  lot_id: z.string().uuid().nullish(),
+  kind: z.enum(["vaccination", "deworming", "treatment", "other"]),
+  product: z.string().trim().min(1).max(160),
+  dose: z.string().max(60).nullish(),
+  applied_at: z.coerce.date().optional(),
+  withdrawal_days: z.coerce.number().int().min(0).max(365).default(0),
+  notes: z.string().max(1000).nullish(),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
   entity: z.enum([
@@ -164,6 +178,7 @@ export const mutationSchema = z.object({
     "field",
     "field_operation",
     "animal_update",
+    "health_event",
   ]),
   op: z.literal("insert"),
   payload: z.unknown(),
@@ -1238,6 +1253,60 @@ export async function dismissConflict(
   }
 }
 
+async function insertHealthEvent(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = healthEventPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  if (!payload.animal_id && !payload.lot_id) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(healthEvent)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        animalId: payload.animal_id ?? null,
+        lotId: payload.lot_id ?? null,
+        kind: payload.kind,
+        product: payload.product,
+        dose: payload.dose ?? null,
+        appliedAt: payload.applied_at ?? new Date(),
+        withdrawalDays: payload.withdrawal_days,
+        notes: payload.notes ?? null,
+        deviceId,
+        clientMutationId: mutation.client_mutation_id,
+      })
+      .onConflictDoNothing({
+        target: [healthEvent.orgId, healthEvent.clientMutationId],
+      })
+      .returning({ id: healthEvent.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
 export async function pushMutations(
   userId: string,
   orgId: string,
@@ -1279,12 +1348,19 @@ export async function pushMutations(
                                 mutation,
                                 deviceId,
                               )
-                            : await insertFieldNote(
-                                userId,
-                                orgId,
-                                mutation,
-                                deviceId,
-                              );
+                            : mutation.entity === "health_event"
+                              ? await insertHealthEvent(
+                                  userId,
+                                  orgId,
+                                  mutation,
+                                  deviceId,
+                                )
+                              : await insertFieldNote(
+                                  userId,
+                                  orgId,
+                                  mutation,
+                                  deviceId,
+                                );
       results.push(result);
     } catch (error) {
       results.push(

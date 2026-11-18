@@ -23,6 +23,7 @@ Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qu
 | — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | ✅ |
 | — | `adr/` | Decisões arquiteturais registradas | ✅ |
 | — | `db/0001_r0.sql` | Migration canônica do R0 (schema + RLS + auditoria) | ✅ |
+| — | `db/0004_health.sql` | Sanidade com carência (R2) | ✅ |
 | — | `db/0003_sync_scope.sql` | Escopo de fazenda no change feed (correção de segurança) | ✅ |
 | — | `db/0002_r1.sql` | Migration canônica do R1 (núcleo offline) | ✅ |
 
