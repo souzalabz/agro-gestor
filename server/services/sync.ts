@@ -24,6 +24,7 @@ import {
   lot,
   lotMembership,
   membership,
+  reproductionEvent,
   stockMovement,
   syncConflict,
   warehouse,
@@ -164,6 +165,23 @@ const healthEventPayloadSchema = z.object({
   notes: z.string().max(1000).nullish(),
 });
 
+const reproductionPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  animal_id: z.string().uuid(),
+  kind: z.enum([
+    "heat",
+    "insemination",
+    "pregnancy_check",
+    "calving",
+    "abortion",
+  ]),
+  occurred_at: z.coerce.date().optional(),
+  method: z.string().max(40).nullish(),
+  result: z.enum(["pregnant", "open"]).nullish(),
+  notes: z.string().max(1000).nullish(),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
   entity: z.enum([
@@ -179,6 +197,7 @@ export const mutationSchema = z.object({
     "field_operation",
     "animal_update",
     "health_event",
+    "reproduction_event",
   ]),
   op: z.literal("insert"),
   payload: z.unknown(),
@@ -1307,6 +1326,76 @@ async function insertHealthEvent(
   };
 }
 
+async function insertReproductionEvent(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = reproductionPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const outcome = await asUser(userId, async (db) => {
+    const [animalRow] = await db
+      .select({ id: animal.id, sex: animal.sex })
+      .from(animal)
+      .where(and(eq(animal.id, payload.animal_id), eq(animal.orgId, orgId)))
+      .limit(1);
+
+    if (!animalRow) return "missing" as const;
+    if (animalRow.sex !== "female") return "not_female" as const;
+
+    const inserted = await db
+      .insert(reproductionEvent)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        animalId: payload.animal_id,
+        kind: payload.kind,
+        occurredAt: payload.occurred_at ?? new Date(),
+        method: payload.method ?? null,
+        result: payload.result ?? null,
+        notes: payload.notes ?? null,
+        deviceId,
+        clientMutationId: mutation.client_mutation_id,
+      })
+      .onConflictDoNothing({
+        target: [
+          reproductionEvent.orgId,
+          reproductionEvent.clientMutationId,
+        ],
+      })
+      .returning({ id: reproductionEvent.id });
+
+    return inserted.length === 0
+      ? ("duplicate" as const)
+      : ("applied" as const);
+  });
+
+  if (outcome === "missing") {
+    return rejected(mutation.client_mutation_id, "INVALID_REFERENCE");
+  }
+  if (outcome === "not_female") {
+    return rejected(mutation.client_mutation_id, "RULE_VIOLATION");
+  }
+  if (outcome === "duplicate") {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
 export async function pushMutations(
   userId: string,
   orgId: string,
@@ -1355,12 +1444,19 @@ export async function pushMutations(
                                   mutation,
                                   deviceId,
                                 )
-                              : await insertFieldNote(
-                                  userId,
-                                  orgId,
-                                  mutation,
-                                  deviceId,
-                                );
+                              : mutation.entity === "reproduction_event"
+                                ? await insertReproductionEvent(
+                                    userId,
+                                    orgId,
+                                    mutation,
+                                    deviceId,
+                                  )
+                                : await insertFieldNote(
+                                    userId,
+                                    orgId,
+                                    mutation,
+                                    deviceId,
+                                  );
       results.push(result);
     } catch (error) {
       results.push(

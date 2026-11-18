@@ -112,6 +112,24 @@ export type LocalHealthEvent = {
   notes: string | null;
 };
 
+export type ReproKind =
+  | "heat"
+  | "insemination"
+  | "pregnancy_check"
+  | "calving"
+  | "abortion";
+
+export type LocalReproEvent = {
+  id: string;
+  farm_id: string;
+  animal_id: string;
+  kind: ReproKind;
+  occurred_at: string;
+  method: string | null;
+  result: "pregnant" | "open" | null;
+  notes: string | null;
+};
+
 export type LocalNote = {
   id: string;
   farm_id: string;
@@ -135,7 +153,8 @@ export type OutboxEntity =
   | "field"
   | "field_operation"
   | "animal_update"
-  | "health_event";
+  | "health_event"
+  | "reproduction_event";
 
 export type OutboxItem = {
   seq?: number;
@@ -169,6 +188,7 @@ export class AgroDB extends Dexie {
   stockMovements!: Table<LocalStockMovement, string>;
   operations!: Table<LocalOperation, string>;
   healthEvents!: Table<LocalHealthEvent, string>;
+  reproductionEvents!: Table<LocalReproEvent, string>;
   notes!: Table<LocalNote, string>;
   outbox!: Table<OutboxItem, number>;
   meta!: Table<MetaRow, string>;
@@ -238,6 +258,23 @@ export class AgroDB extends Dexie {
       stockMovements: "id, item_id, warehouse_id, occurred_at",
       operations: "id, field_id, farm_id, started_at",
       healthEvents: "id, animal_id, farm_id, applied_at",
+    });
+    this.version(6).stores({
+      farms: "id, name",
+      fields: "id, farm_id",
+      pastures: "id, farm_id",
+      notes: "id, farm_id, observed_at, sync_state",
+      outbox: "++seq, client_mutation_id, status",
+      meta: "key",
+      lots: "id, farm_id, name",
+      animals: "id, farm_id, lot_id, tag",
+      weighings: "id, animal_id, measured_at",
+      items: "id, name",
+      warehouses: "id, farm_id, name",
+      stockMovements: "id, item_id, warehouse_id, occurred_at",
+      operations: "id, field_id, farm_id, started_at",
+      healthEvents: "id, animal_id, farm_id, applied_at",
+      reproductionEvents: "id, animal_id, farm_id, occurred_at",
     });
   }
 }

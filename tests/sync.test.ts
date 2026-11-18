@@ -708,6 +708,61 @@ test("push registra sanidade com carência e reenvio é idempotente", async () =
   assert.equal((row.row as Record<string, unknown>).withdrawal_days, 35);
 });
 
+test("push registra reprodução e bloqueia macho", async () => {
+  const event: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000004001",
+    entity: "reproduction_event",
+    op: "insert",
+    payload: {
+      id: "00000000-0000-4000-8000-000000004002",
+      farm_id: F1,
+      animal_id: ANIMAL1,
+      kind: "insemination",
+      method: "iatf",
+      occurred_at: new Date().toISOString(),
+    },
+  };
+
+  const applied = await pushMutations(U1, O1, [event]);
+  assert.equal(applied[0].status, "applied");
+
+  const retry = await pushMutations(U1, O1, [event]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const male = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000004003",
+      entity: "animal",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000004004",
+        farm_id: F1,
+        tag: "M001",
+        sex: "male",
+        category: "bull",
+      },
+    },
+  ]);
+  assert.equal(male[0].status, "applied");
+
+  const denied = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000004005",
+      entity: "reproduction_event",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000004006",
+        farm_id: F1,
+        animal_id: "00000000-0000-4000-8000-000000004004",
+        kind: "pregnancy_check",
+        result: "pregnant",
+      },
+    },
+  ]);
+  assert.equal(denied[0].status, "rejected");
+  assert.equal(denied[0].code, "RULE_VIOLATION");
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

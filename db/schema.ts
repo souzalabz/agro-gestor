@@ -596,3 +596,29 @@ export const healthEvent = pgTable("health_event", {
     .notNull()
     .defaultNow(),
 });
+
+export const reproEventKind = pgEnum("repro_event_kind", [
+  "heat",
+  "insemination",
+  "pregnancy_check",
+  "calving",
+  "abortion",
+]);
+
+export const reproductionEvent = pgTable("reproduction_event", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  animalId: uuid("animal_id").notNull(),
+  kind: reproEventKind("kind").notNull(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  method: text("method"),
+  result: text("result"),
+  notes: text("notes"),
+  deviceId: uuid("device_id"),
+  createdBy: uuid("created_by"),
+  clientMutationId: uuid("client_mutation_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});

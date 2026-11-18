@@ -6,6 +6,7 @@ import {
   type HealthKind,
   type LocalNote,
   type OutboxItem,
+  type ReproKind,
 } from "./db";
 import { uuidv7 } from "../uuid";
 
@@ -662,6 +663,61 @@ export async function recordHealthEvent(input: {
   return id;
 }
 
+export async function recordReproduction(input: {
+  farmId: string;
+  animalId: string;
+  kind: ReproKind;
+  occurredAt?: string;
+  method?: string | null;
+  result?: "pregnant" | "open" | null;
+  notes?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const occurredAt = input.occurredAt ?? new Date().toISOString();
+  const method = input.method?.trim() ? input.method.trim() : null;
+  const result = input.result ?? null;
+  const notes = input.notes?.trim() ? input.notes.trim() : null;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "reproduction_event",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      animal_id: input.animalId,
+      kind: input.kind,
+      occurred_at: occurredAt,
+      ...(method ? { method } : {}),
+      ...(result ? { result } : {}),
+      ...(notes ? { notes } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.reproductionEvents, db.outbox, async () => {
+    await db.reproductionEvents.put({
+      id,
+      farm_id: input.farmId,
+      animal_id: input.animalId,
+      kind: input.kind,
+      occurred_at: occurredAt,
+      method,
+      result,
+      notes,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
 async function flushPush(db: AgroDB): Promise<void> {
   const all = await db.outbox.toArray();
   const batch = all
@@ -793,6 +849,19 @@ function asHealthKind(value: unknown): HealthKind {
   return allowed.includes(value as HealthKind)
     ? (value as HealthKind)
     : "other";
+}
+
+function asReproKind(value: unknown): ReproKind {
+  const allowed: ReproKind[] = [
+    "heat",
+    "insemination",
+    "pregnancy_check",
+    "calving",
+    "abortion",
+  ];
+  return allowed.includes(value as ReproKind)
+    ? (value as ReproKind)
+    : "heat";
 }
 
 async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
@@ -965,6 +1034,26 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
             dose: asNullableText(row?.dose),
             applied_at: asText(row?.applied_at) || asText(row?.created_at),
             withdrawal_days: Number(row?.withdrawal_days ?? 0),
+            notes: asNullableText(row?.notes),
+          });
+        }
+        break;
+      case "reproduction_event":
+        if (deleted) {
+          await db.reproductionEvents.delete(change.id);
+        } else {
+          await db.reproductionEvents.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            animal_id: asText(row?.animal_id),
+            kind: asReproKind(row?.kind),
+            occurred_at:
+              asText(row?.occurred_at) || asText(row?.created_at),
+            method: asNullableText(row?.method),
+            result:
+              row?.result === "pregnant" || row?.result === "open"
+                ? row.result
+                : null,
             notes: asNullableText(row?.notes),
           });
         }
@@ -1142,6 +1231,7 @@ export async function clearOfflineData(): Promise<void> {
       db.stockMovements.clear(),
       db.operations.clear(),
       db.healthEvents.clear(),
+      db.reproductionEvents.clear(),
       db.notes.clear(),
       db.outbox.clear(),
       db.meta.clear(),
@@ -1165,6 +1255,7 @@ export async function resetLocalData(): Promise<SyncSnapshot> {
     db.stockMovements.clear(),
     db.operations.clear(),
     db.healthEvents.clear(),
+    db.reproductionEvents.clear(),
     db.notes.clear(),
   ]);
   await db.meta.put({ key: "lastSeq", value: "0" });

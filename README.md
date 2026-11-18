@@ -107,16 +107,17 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 39 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 40 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
 ## R2 em andamento
 
 - **Sanidade** (`/sanidade`): vacinação, vermifugação e tratamento por animal, com dose, data e **carência**; a data de liberação é calculada no aparelho, com badge “Carência até”, e o registro funciona offline.
-- Migration `0004_health.sql` com RLS por fazenda e entrada no change feed.
+- **Reprodução** (`/reproducao`): cio, inseminação/IATF, diagnóstico de gestação (prenhe/vazia), parto e aborto por matriz; histórico local e sincronização offline.
+- Migrations `0004_health.sql` (sanidade) e `0005_reproduction.sql` (reprodução), com RLS por fazenda e change feed.
 
-Próximo do R2: reprodução (IATF/DG/parto), colheita com produtividade, entradas e transferências de estoque e importação de planilhas.
+Próximo do R2: colheita com produtividade, estoque avançado (entradas/transferências/inventário) e importação de planilhas.
 
 ## Documentação
 
