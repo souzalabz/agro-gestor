@@ -25,7 +25,9 @@ import {
 import {
   getSyncSnapshot,
   recordItem,
+  recordStockCount,
   recordStockMovement,
+  recordStockTransfer,
   recordWarehouse,
   syncNow,
   type SyncSnapshot,
@@ -52,6 +54,7 @@ export function InventoryClient({ canManage }: { canManage: boolean }) {
   const [itemId, setItemId] = useState("");
   const [kind, setKind] = useState<"in" | "out">("out");
   const [quantity, setQuantity] = useState("");
+  const [unitCost, setUnitCost] = useState("");
   const [reason, setReason] = useState("");
   const [moveMessage, setMoveMessage] = useState<string | null>(null);
   const [moveError, setMoveError] = useState<string | null>(null);
@@ -70,6 +73,21 @@ export function InventoryClient({ canManage }: { canManage: boolean }) {
   );
   const [warehouseError, setWarehouseError] = useState<string | null>(null);
 
+  const [transferFrom, setTransferFrom] = useState("");
+  const [transferTo, setTransferTo] = useState("");
+  const [transferItem, setTransferItem] = useState("");
+  const [transferQuantity, setTransferQuantity] = useState("");
+  const [transferMessage, setTransferMessage] = useState<string | null>(null);
+  const [transferError, setTransferError] = useState<string | null>(null);
+  const [transferBusy, setTransferBusy] = useState(false);
+
+  const [countWarehouse, setCountWarehouse] = useState("");
+  const [countItem, setCountItem] = useState("");
+  const [countQuantity, setCountQuantity] = useState("");
+  const [countMessage, setCountMessage] = useState<string | null>(null);
+  const [countError, setCountError] = useState<string | null>(null);
+  const [countBusy, setCountBusy] = useState(false);
+
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -86,6 +104,14 @@ export function InventoryClient({ canManage }: { canManage: boolean }) {
     setWarehouseId((current) => current || warehouses[0]?.id || "");
     setItemId((current) => current || items[0]?.id || "");
     setWarehouseFarmId((current) => current || farms[0]?.id || "");
+    setTransferFrom((current) => current || warehouses[0]?.id || "");
+    setTransferTo(
+      (current) =>
+        current || warehouses[1]?.id || warehouses[0]?.id || "",
+    );
+    setTransferItem((current) => current || items[0]?.id || "");
+    setCountWarehouse((current) => current || warehouses[0]?.id || "");
+    setCountItem((current) => current || items[0]?.id || "");
   }, []);
 
   useEffect(() => {
@@ -128,15 +154,28 @@ export function InventoryClient({ canManage }: { canManage: boolean }) {
 
     setMoveBusy(true);
     try {
+      const cost =
+        kind === "in" && unitCost.trim()
+          ? Math.round(Number(unitCost.replace(",", ".")) * 100)
+          : null;
+
+      if (cost !== null && (!Number.isFinite(cost) || cost < 0)) {
+        setMoveError("Informe um custo válido em reais.");
+        setMoveBusy(false);
+        return;
+      }
+
       await recordStockMovement({
         farmId: warehouse.farm_id,
         warehouseId,
         itemId,
         quantity: value,
         kind,
+        unitCostCents: cost,
         reason: reason || null,
       });
       setQuantity("");
+      setUnitCost("");
       setReason("");
       setMoveMessage("Movimento registrado neste aparelho.");
       await load();
@@ -192,6 +231,97 @@ export function InventoryClient({ canManage }: { canManage: boolean }) {
       await load();
     } catch {
       setWarehouseError("Não foi possível salvar o depósito.");
+    }
+  }
+
+  async function handleTransfer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setTransferMessage(null);
+    setTransferError(null);
+
+    const from = data?.warehouses.find((w) => w.id === transferFrom);
+    const to = data?.warehouses.find((w) => w.id === transferTo);
+    const value = Number(transferQuantity.replace(",", "."));
+
+    if (!from || !to) {
+      setTransferError("Escolha os dois depósitos.");
+      return;
+    }
+    if (from.id === to.id) {
+      setTransferError("Origem e destino precisam ser diferentes.");
+      return;
+    }
+    if (!transferItem) {
+      setTransferError("Escolha o insumo.");
+      return;
+    }
+    if (!Number.isFinite(value) || value <= 0) {
+      setTransferError("Informe uma quantidade válida.");
+      return;
+    }
+
+    setTransferBusy(true);
+    try {
+      await recordStockTransfer({
+        farmId: from.farm_id,
+        fromWarehouseId: from.id,
+        toWarehouseId: to.id,
+        itemId: transferItem,
+        quantity: value,
+      });
+      setTransferQuantity("");
+      setTransferMessage("Transferência registrada neste aparelho.");
+      await load();
+    } catch {
+      setTransferError("Não foi possível registrar a transferência.");
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
+  async function handleCount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCountMessage(null);
+    setCountError(null);
+
+    const warehouse = data?.warehouses.find((w) => w.id === countWarehouse);
+    const value = Number(countQuantity.replace(",", "."));
+
+    if (!warehouse) {
+      setCountError("Escolha o depósito.");
+      return;
+    }
+    if (!countItem) {
+      setCountError("Escolha o insumo.");
+      return;
+    }
+    if (!Number.isFinite(value) || value < 0) {
+      setCountError("Informe a quantidade contada.");
+      return;
+    }
+
+    setCountBusy(true);
+    try {
+      const result = await recordStockCount({
+        farmId: warehouse.farm_id,
+        warehouseId: warehouse.id,
+        itemId: countItem,
+        countedQuantity: value,
+      });
+      setCountQuantity("");
+      setCountMessage(
+        Math.abs(result.delta) < 0.0005
+          ? "Contagem confere com o saldo."
+          : `Contagem registrada. Ajuste de ${result.delta.toLocaleString(
+              "pt-BR",
+              { maximumFractionDigits: 3 },
+            )}.`,
+      );
+      await load();
+    } catch {
+      setCountError("Não foi possível registrar a contagem.");
+    } finally {
+      setCountBusy(false);
     }
   }
 
@@ -313,6 +443,22 @@ export function InventoryClient({ canManage }: { canManage: boolean }) {
                   </Field>
                 </div>
 
+                {kind === "in" ? (
+                  <Field
+                    label="Custo unitário (R$)"
+                    htmlFor="unitCost"
+                    hint="Opcional. Ex.: 2,35 por kg."
+                  >
+                    <Input
+                      id="unitCost"
+                      inputMode="decimal"
+                      value={unitCost}
+                      onChange={(event) => setUnitCost(event.target.value)}
+                      placeholder="2,35"
+                    />
+                  </Field>
+                ) : null}
+
                 {moveError ? <Alert tone="error">{moveError}</Alert> : null}
                 {moveMessage ? (
                   <Alert tone="success">{moveMessage}</Alert>
@@ -323,6 +469,154 @@ export function InventoryClient({ canManage }: { canManage: boolean }) {
                 </Button>
               </form>
             )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Transferir entre depósitos</CardTitle>
+            <CardDescription>
+              Sai de um depósito e entra em outro na mesma operação.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {data.warehouses.length < 2 ? (
+              <Alert tone="info">
+                Cadastre pelo menos dois depósitos para transferir.
+              </Alert>
+            ) : (
+              <form onSubmit={handleTransfer} className="space-y-3">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="De" htmlFor="transferFrom" required>
+                    <Select
+                      id="transferFrom"
+                      value={transferFrom}
+                      onChange={(event) => setTransferFrom(event.target.value)}
+                    >
+                      {data.warehouses.map((warehouse) => (
+                        <option key={warehouse.id} value={warehouse.id}>
+                          {warehouse.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+
+                  <Field label="Para" htmlFor="transferTo" required>
+                    <Select
+                      id="transferTo"
+                      value={transferTo}
+                      onChange={(event) => setTransferTo(event.target.value)}
+                    >
+                      {data.warehouses.map((warehouse) => (
+                        <option key={warehouse.id} value={warehouse.id}>
+                          {warehouse.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Insumo" htmlFor="transferItem" required>
+                    <Select
+                      id="transferItem"
+                      value={transferItem}
+                      onChange={(event) => setTransferItem(event.target.value)}
+                    >
+                      {data.items.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name} ({item.unit})
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+
+                  <Field label="Quantidade" htmlFor="transferQuantity" required>
+                    <Input
+                      id="transferQuantity"
+                      inputMode="decimal"
+                      value={transferQuantity}
+                      onChange={(event) =>
+                        setTransferQuantity(event.target.value)
+                      }
+                      placeholder="Ex.: 10"
+                    />
+                  </Field>
+                </div>
+
+                {transferError ? (
+                  <Alert tone="error">{transferError}</Alert>
+                ) : null}
+                {transferMessage ? (
+                  <Alert tone="success">{transferMessage}</Alert>
+                ) : null}
+
+                <Button type="submit" variant="secondary" disabled={transferBusy}>
+                  {transferBusy ? "Transferindo…" : "Transferir"}
+                </Button>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Contagem de inventário</CardTitle>
+            <CardDescription>
+              Informe o saldo contado; o ajuste é calculado automaticamente.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleCount} className="space-y-3">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Depósito" htmlFor="countWarehouse" required>
+                  <Select
+                    id="countWarehouse"
+                    value={countWarehouse}
+                    onChange={(event) => setCountWarehouse(event.target.value)}
+                  >
+                    {data.warehouses.map((warehouse) => (
+                      <option key={warehouse.id} value={warehouse.id}>
+                        {warehouse.name}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+
+                <Field label="Insumo" htmlFor="countItem" required>
+                  <Select
+                    id="countItem"
+                    value={countItem}
+                    onChange={(event) => setCountItem(event.target.value)}
+                  >
+                    {data.items.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name} ({item.unit})
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+
+              <Field label="Quantidade contada" htmlFor="countQuantity" required>
+                <Input
+                  id="countQuantity"
+                  inputMode="decimal"
+                  value={countQuantity}
+                  onChange={(event) => setCountQuantity(event.target.value)}
+                  placeholder="Ex.: 80"
+                />
+              </Field>
+
+              {countError ? <Alert tone="error">{countError}</Alert> : null}
+              {countMessage ? (
+                <Alert tone="success">{countMessage}</Alert>
+              ) : null}
+
+              <Button type="submit" variant="secondary" disabled={countBusy}>
+                {countBusy ? "Contando…" : "Registrar contagem"}
+              </Button>
+            </form>
           </CardContent>
         </Card>
 

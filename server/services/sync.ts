@@ -123,8 +123,30 @@ const stockMovementPayloadSchema = z.object({
   item_id: z.string().uuid(),
   kind: z.enum(["in", "out"]).default("out"),
   quantity: z.coerce.number().positive().max(1_000_000),
+  unit_cost_cents: z.coerce.number().int().min(0).nullish(),
   occurred_at: z.coerce.date().optional(),
   reason: z.string().max(200).nullish(),
+});
+
+const stockTransferPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  from_warehouse_id: z.string().uuid(),
+  to_warehouse_id: z.string().uuid(),
+  item_id: z.string().uuid(),
+  quantity: z.coerce.number().positive().max(1_000_000),
+  occurred_at: z.coerce.date().optional(),
+  out_id: z.string().uuid(),
+  in_id: z.string().uuid(),
+});
+
+const stockCountPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  warehouse_id: z.string().uuid(),
+  item_id: z.string().uuid(),
+  counted_quantity: z.coerce.number().min(0).max(1_000_000_000),
+  occurred_at: z.coerce.date().optional(),
 });
 
 const fieldPayloadSchema = z.object({
@@ -212,6 +234,8 @@ export const mutationSchema = z.object({
     "health_event",
     "reproduction_event",
     "harvest",
+    "stock_transfer",
+    "stock_count",
   ]),
   op: z.literal("insert"),
   payload: z.unknown(),
@@ -401,6 +425,7 @@ export type PushItemResult = {
   code?: string;
   server?: Record<string, unknown>;
   conflict_id?: string;
+  delta?: number;
 };
 
 export type PullChange = {
@@ -830,6 +855,7 @@ async function insertStockMovement(
         itemId: payload.item_id,
         kind: payload.kind,
         quantity: String(payload.quantity),
+        unitCostCents: payload.unit_cost_cents ?? null,
         occurredAt,
         reason: payload.reason ?? null,
         clientMutationId: mutation.client_mutation_id,
@@ -982,6 +1008,28 @@ async function rememberMutation(
   );
 }
 
+async function readRemembered(
+  orgId: string,
+  clientMutationId: string,
+): Promise<PushItemResult | null> {
+  const rows = await rowsOf(
+    getDb(),
+    sql`select response from idempotency_key
+        where org_id = ${orgId} and key = ${clientMutationId}
+        limit 1`,
+  );
+  const response = rows[0]?.response;
+
+  if (response && typeof response === "object") {
+    const stored = response as PushItemResult;
+    return stored.status === "applied"
+      ? { ...stored, status: "duplicate" }
+      : stored;
+  }
+
+  return null;
+}
+
 async function updateAnimal(
   userId: string,
   orgId: string,
@@ -994,20 +1042,12 @@ async function updateAnimal(
   }
   const payload = parsed.data;
 
-  const seenRows = await rowsOf(
-    getDb(),
-    sql`select response from idempotency_key
-        where org_id = ${orgId} and key = ${mutation.client_mutation_id}
-        limit 1`,
+  const seenResponse = await readRemembered(
+    orgId,
+    mutation.client_mutation_id,
   );
-  const seenResponse = seenRows[0]?.response;
 
-  if (seenResponse && typeof seenResponse === "object") {
-    const stored = seenResponse as PushItemResult;
-    return stored.status === "applied"
-      ? { ...stored, status: "duplicate" }
-      : stored;
-  }
+  if (seenResponse) return seenResponse;
   const values: Record<string, unknown> = {};
   if (payload.tag !== undefined) values.tag = payload.tag;
   if (payload.sex !== undefined) values.sex = payload.sex;
@@ -1459,6 +1499,140 @@ async function insertHarvest(
   };
 }
 
+async function transferStock(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = stockTransferPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  if (payload.from_warehouse_id === payload.to_warehouse_id) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+
+  const remembered = await readRemembered(orgId, mutation.client_mutation_id);
+  if (remembered) return remembered;
+
+  const occurredAt = payload.occurred_at ?? new Date();
+
+  await asUser(userId, async (db) => {
+    await db.insert(stockMovement).values([
+      {
+        id: payload.out_id,
+        orgId,
+        farmId: payload.farm_id,
+        warehouseId: payload.from_warehouse_id,
+        itemId: payload.item_id,
+        kind: "transfer_out",
+        quantity: String(payload.quantity),
+        occurredAt,
+        referenceType: "stock_transfer",
+        referenceId: payload.id,
+        reason: "Transferência",
+        deviceId,
+        clientMutationId: payload.out_id,
+      },
+      {
+        id: payload.in_id,
+        orgId,
+        farmId: payload.farm_id,
+        warehouseId: payload.to_warehouse_id,
+        itemId: payload.item_id,
+        kind: "transfer_in",
+        quantity: String(payload.quantity),
+        occurredAt,
+        referenceType: "stock_transfer",
+        referenceId: payload.id,
+        reason: "Transferência",
+        deviceId,
+        clientMutationId: payload.in_id,
+      },
+    ]);
+  });
+
+  const result: PushItemResult = {
+    client_mutation_id: mutation.client_mutation_id,
+    status: "applied",
+    id: payload.id,
+  };
+  await rememberMutation(orgId, mutation, 200, result);
+  return result;
+}
+
+async function countStock(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = stockCountPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const remembered = await readRemembered(orgId, mutation.client_mutation_id);
+  if (remembered) return remembered;
+
+  const occurredAt = payload.occurred_at ?? new Date();
+
+  const delta = await asUser(userId, async (db) => {
+    const balanceRows = await rowsOf(
+      db,
+      sql`select coalesce(sum(
+            case
+              when kind in ('in','transfer_in') then quantity
+              when kind in ('out','transfer_out') then -quantity
+              else quantity
+            end
+          ), 0)::numeric as balance
+          from stock_movement
+          where org_id = ${orgId}
+            and warehouse_id = ${payload.warehouse_id}
+            and item_id = ${payload.item_id}`,
+    );
+
+    const balance = Number(balanceRows[0]?.balance ?? 0);
+    const difference = payload.counted_quantity - balance;
+
+    if (Math.abs(difference) < 0.0005) {
+      return 0;
+    }
+
+    await db.insert(stockMovement).values({
+      id: payload.id,
+      orgId,
+      farmId: payload.farm_id,
+      warehouseId: payload.warehouse_id,
+      itemId: payload.item_id,
+      kind: "adjust",
+      quantity: String(difference),
+      occurredAt,
+      referenceType: "stock_count",
+      referenceId: payload.id,
+      reason: "Inventário",
+      deviceId,
+      clientMutationId: payload.id,
+    });
+
+    return difference;
+  });
+
+  const result: PushItemResult = {
+    client_mutation_id: mutation.client_mutation_id,
+    status: "applied",
+    id: payload.id,
+    delta,
+  };
+  await rememberMutation(orgId, mutation, 200, result);
+  return result;
+}
+
 export async function pushMutations(
   userId: string,
   orgId: string,
@@ -1521,12 +1695,26 @@ export async function pushMutations(
                                       mutation,
                                       deviceId,
                                     )
-                                  : await insertFieldNote(
-                                      userId,
-                                      orgId,
-                                      mutation,
-                                      deviceId,
-                                    );
+                                  : mutation.entity === "stock_transfer"
+                                    ? await transferStock(
+                                        userId,
+                                        orgId,
+                                        mutation,
+                                        deviceId,
+                                      )
+                                    : mutation.entity === "stock_count"
+                                      ? await countStock(
+                                          userId,
+                                          orgId,
+                                          mutation,
+                                          deviceId,
+                                        )
+                                      : await insertFieldNote(
+                                          userId,
+                                          orgId,
+                                          mutation,
+                                          deviceId,
+                                        );
       results.push(result);
     } catch (error) {
       results.push(

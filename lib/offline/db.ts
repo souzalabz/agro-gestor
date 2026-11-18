@@ -81,6 +81,7 @@ export type LocalStockMovement = {
   quantity: string;
   occurred_at: string;
   reason: string | null;
+  unit_cost_cents: number | null;
 };
 
 export type LocalOperation = {
@@ -169,7 +170,9 @@ export type OutboxEntity =
   | "animal_update"
   | "health_event"
   | "reproduction_event"
-  | "harvest";
+  | "harvest"
+  | "stock_transfer"
+  | "stock_count";
 
 export type OutboxItem = {
   seq?: number;

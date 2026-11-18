@@ -466,6 +466,7 @@ export async function recordStockMovement(input: {
   itemId: string;
   quantity: number;
   kind?: "in" | "out";
+  unitCostCents?: number | null;
   reason?: string | null;
 }): Promise<string> {
   const db = getOfflineDb();
@@ -473,6 +474,7 @@ export async function recordStockMovement(input: {
   const occurredAt = new Date().toISOString();
   const kind = input.kind ?? "out";
   const reason = input.reason?.trim() ? input.reason.trim() : null;
+  const unitCostCents = input.unitCostCents ?? null;
 
   const item: OutboxItem = {
     id: uuidv7(),
@@ -486,6 +488,7 @@ export async function recordStockMovement(input: {
       kind,
       quantity: input.quantity,
       occurred_at: occurredAt,
+      ...(unitCostCents !== null ? { unit_cost_cents: unitCostCents } : {}),
       ...(reason ? { reason } : {}),
     },
     client_mutation_id: uuidv7(),
@@ -505,12 +508,164 @@ export async function recordStockMovement(input: {
       quantity: String(input.quantity),
       occurred_at: occurredAt,
       reason,
+      unit_cost_cents: unitCostCents,
     });
     await db.outbox.add(item);
   });
 
   void syncNow();
   return id;
+}
+
+export async function recordStockTransfer(input: {
+  farmId: string;
+  fromWarehouseId: string;
+  toWarehouseId: string;
+  itemId: string;
+  quantity: number;
+  reason?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const outId = uuidv7();
+  const inId = uuidv7();
+  const occurredAt = new Date().toISOString();
+  const reason = input.reason?.trim() ? input.reason.trim() : "Transferência";
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "stock_transfer",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      from_warehouse_id: input.fromWarehouseId,
+      to_warehouse_id: input.toWarehouseId,
+      item_id: input.itemId,
+      quantity: input.quantity,
+      occurred_at: occurredAt,
+      out_id: outId,
+      in_id: inId,
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.stockMovements, db.outbox, async () => {
+    await db.stockMovements.bulkPut([
+      {
+        id: outId,
+        farm_id: input.farmId,
+        warehouse_id: input.fromWarehouseId,
+        item_id: input.itemId,
+        kind: "transfer_out",
+        quantity: String(input.quantity),
+        occurred_at: occurredAt,
+        reason,
+        unit_cost_cents: null,
+      },
+      {
+        id: inId,
+        farm_id: input.farmId,
+        warehouse_id: input.toWarehouseId,
+        item_id: input.itemId,
+        kind: "transfer_in",
+        quantity: String(input.quantity),
+        occurred_at: occurredAt,
+        reason,
+        unit_cost_cents: null,
+      },
+    ]);
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+function signedBalance(
+  movements: Array<{
+    warehouse_id: string;
+    item_id: string;
+    kind: string;
+    quantity: string;
+  }>,
+  warehouseId: string,
+  itemId: string,
+): number {
+  return movements
+    .filter(
+      (movement) =>
+        movement.warehouse_id === warehouseId &&
+        movement.item_id === itemId,
+    )
+    .reduce((total, movement) => {
+      const value = Number(movement.quantity);
+      if (!Number.isFinite(value)) return total;
+      if (movement.kind === "out" || movement.kind === "transfer_out") {
+        return total - value;
+      }
+      return total + value;
+    }, 0);
+}
+
+export async function recordStockCount(input: {
+  farmId: string;
+  warehouseId: string;
+  itemId: string;
+  countedQuantity: number;
+  reason?: string | null;
+}): Promise<{ id: string; delta: number }> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const occurredAt = new Date().toISOString();
+  const reason = input.reason?.trim() ? input.reason.trim() : "Inventário";
+
+  const movements = await db.stockMovements.toArray();
+  const delta =
+    input.countedQuantity - signedBalance(movements, input.warehouseId, input.itemId);
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "stock_count",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      warehouse_id: input.warehouseId,
+      item_id: input.itemId,
+      counted_quantity: input.countedQuantity,
+      occurred_at: occurredAt,
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.stockMovements, db.outbox, async () => {
+    if (Math.abs(delta) >= 0.0005) {
+      await db.stockMovements.put({
+        id,
+        farm_id: input.farmId,
+        warehouse_id: input.warehouseId,
+        item_id: input.itemId,
+        kind: "adjust",
+        quantity: String(delta),
+        occurred_at: occurredAt,
+        reason,
+        unit_cost_cents: null,
+      });
+    }
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return { id, delta };
 }
 
 export async function updateAnimal(input: {
@@ -1060,6 +1215,11 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
             quantity: asText(row?.quantity),
             occurred_at: asText(row?.occurred_at),
             reason: asNullableText(row?.reason),
+            unit_cost_cents:
+              row?.unit_cost_cents === null ||
+              row?.unit_cost_cents === undefined
+                ? null
+                : Number(row.unit_cost_cents),
           });
         }
         break;

@@ -814,6 +814,86 @@ test("push registra colheita com idempotência", async () => {
   assert.equal((row.row as Record<string, unknown>).season_label, "Soja 25/26");
 });
 
+test("transferência entre depósitos é atômica e idempotente", async () => {
+  const secondWarehouse = "00000000-0000-4000-8000-000000006011";
+
+  const created = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000006012",
+      entity: "warehouse",
+      op: "insert",
+      payload: {
+        id: secondWarehouse,
+        farm_id: F1,
+        name: "Depósito 2",
+      },
+    },
+  ]);
+  assert.equal(created[0].status, "applied");
+
+  const transfer: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000006013",
+    entity: "stock_transfer",
+    op: "insert",
+    payload: {
+      id: "00000000-0000-4000-8000-000000006014",
+      farm_id: F1,
+      from_warehouse_id: "00000000-0000-4000-8000-000000000902",
+      to_warehouse_id: secondWarehouse,
+      item_id: "00000000-0000-4000-8000-000000000901",
+      quantity: 3,
+      out_id: "00000000-0000-4000-8000-000000006015",
+      in_id: "00000000-0000-4000-8000-000000006016",
+    },
+  };
+
+  const applied = await pushMutations(U1, O1, [transfer]);
+  assert.equal(applied[0].status, "applied");
+
+  const retry = await pushMutations(U1, O1, [transfer]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const page = await pullChanges(U1, O1, 0, null, 500);
+  const movementRows = page.changes.filter(
+    (change) =>
+      change.table === "stock_movement" &&
+      (change.row as Record<string, unknown> | null)?.reference_id ===
+        "00000000-0000-4000-8000-000000006014",
+  );
+  assert.equal(movementRows.length, 2);
+});
+
+test("contagem de inventário gera ajuste calculado no servidor", async () => {
+  const count: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000006021",
+    entity: "stock_count",
+    op: "insert",
+    payload: {
+      id: "00000000-0000-4000-8000-000000006022",
+      farm_id: F1,
+      warehouse_id: "00000000-0000-4000-8000-000000000902",
+      item_id: "00000000-0000-4000-8000-000000000901",
+      counted_quantity: 100,
+    },
+  };
+
+  const applied = await pushMutations(U1, O1, [count]);
+  assert.equal(applied[0].status, "applied");
+  assert.equal(typeof applied[0].delta, "number");
+
+  const retry = await pushMutations(U1, O1, [count]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const page = await pullChanges(U1, O1, 0, null, 500);
+  const adjust = page.changes.find(
+    (change) =>
+      change.table === "stock_movement" &&
+      change.id === "00000000-0000-4000-8000-000000006022",
+  );
+  assert.ok(adjust);
+  assert.equal((adjust.row as Record<string, unknown>).kind, "adjust");
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

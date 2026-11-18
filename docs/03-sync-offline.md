@@ -4,7 +4,7 @@
 > Pré-requisitos: `01-arquitetura.md` §7, `02-dominio.md` §3 (Device/Sync) e §5 (Offline)
 > Regra do produto: **a fazenda não tem sinal, o app precisa funcionar mesmo assim.**
 
-> **Implementado até agora (R1 parcial):** pacote de bootstrap inicial, pull por `change_log` com cursor `seq`, push idempotente de `animal`, `lot`, `animal_move`, `item`, `warehouse`, `stock_movement`, `field`, `field_operation`, `weighing`, `field_note`, `animal_update`, `health_event`, `reproduction_event` e `harvest`, conflito de edição com revisão humana, RLS aplicada no sync, service worker de shell, página offline, espelho local (Dexie) de todos os cadastros operacionais, outbox persistente com sincronização automática, GMD, saldo de estoque, carência e produtividade locais.
+> **Implementado até agora (R1 parcial):** pacote de bootstrap inicial, pull por `change_log` com cursor `seq`, push idempotente de `animal`, `lot`, `animal_move`, `item`, `warehouse`, `stock_movement`, `stock_transfer`, `stock_count`, `field`, `field_operation`, `weighing`, `field_note`, `animal_update`, `health_event`, `reproduction_event` e `harvest`, conflito de edição com revisão humana, RLS aplicada no sync, service worker de shell, página offline, espelho local (Dexie) de todos os cadastros operacionais, outbox persistente com sincronização automática, GMD, saldo de estoque, carência e produtividade locais.
 > **Ainda falta:** 5 cenários de caos dependentes de navegador/retenção de cursor (ver `14-caos.md`). A especificação abaixo continua sendo o alvo.
 
 ## 1. Objetivos e não-objetivos
