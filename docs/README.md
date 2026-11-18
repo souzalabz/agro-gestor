@@ -18,6 +18,7 @@ Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qu
 | — | `11-backlog-r2-r4.md` | Épicos e histórias de agricultura, pecuária, financeiro e gestão | ✅ |
 | — | `12-plano-implementacao-r0.md` | Ordem de execução, arquivos, aceite e riscos do R0 | ✅ |
 | — | `13-decisoes-abertas.md` | Perguntas pendentes, recomendações e prazos | ✅ |
+| — | `14-caos.md` | Matriz dos 20 cenários de caos e cobertura automatizada | ✅ |
 | — | `glossario.md` | Vocabulário do campo (fonte para UI) | ✅ |
 | — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | ✅ |
 | — | `adr/` | Decisões arquiteturais registradas | ✅ |

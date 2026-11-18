@@ -5,7 +5,7 @@
 > Regra do produto: **a fazenda não tem sinal, o app precisa funcionar mesmo assim.**
 
 > **Implementado até agora (R1 parcial):** pacote de bootstrap inicial, pull por `change_log` com cursor `seq`, push idempotente de `animal`, `lot`, `animal_move`, `item`, `warehouse`, `stock_movement`, `field`, `field_operation`, `weighing`, `field_note` e `animal_update`, conflito de edição com revisão humana, RLS aplicada no sync, service worker de shell, página offline, espelho local (Dexie) de todos os cadastros operacionais, outbox persistente com sincronização automática, GMD e saldo de estoque locais.
-> **Ainda falta:** testes de caos. A especificação abaixo continua sendo o alvo.
+> **Ainda falta:** 5 cenários de caos dependentes de navegador/retenção de cursor (ver `14-caos.md`). A especificação abaixo continua sendo o alvo.
 
 ## 1. Objetivos e não-objetivos
 
