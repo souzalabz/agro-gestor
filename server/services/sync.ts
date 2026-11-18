@@ -16,9 +16,12 @@ import { ServiceError } from "@/lib/form";
 import {
   animal,
   changeLog,
+  costCenter,
   field,
   fieldNote,
   fieldOperation,
+  financeAccount,
+  financeEntry,
   harvest,
   healthEvent,
   item,
@@ -217,6 +220,39 @@ const harvestPayloadSchema = z.object({
   notes: z.string().max(1000).nullish(),
 });
 
+const financeAccountPayloadSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().trim().min(1).max(120),
+  kind: z.enum(["cash", "bank"]).default("bank"),
+  opening_balance_cents: z.coerce.number().int().min(0).optional(),
+});
+
+const costCenterPayloadSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().trim().min(1).max(120),
+  farm_id: z.string().uuid().nullish(),
+  kind: z.enum(["general", "field", "lot", "activity"]).default("general"),
+});
+
+const financeEntryPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid().nullish(),
+  cost_center_id: z.string().uuid().nullish(),
+  account_id: z.string().uuid().nullish(),
+  kind: z.enum(["payable", "receivable"]),
+  description: z.string().trim().min(1).max(300),
+  amount_cents: z.coerce.number().int().positive().max(1_000_000_000_000),
+  due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida."),
+  category: z.string().max(60).nullish(),
+  notes: z.string().max(1000).nullish(),
+});
+
+const financeSettlePayloadSchema = z.object({
+  entry_id: z.string().uuid(),
+  account_id: z.string().uuid().nullish(),
+  paid_at: z.coerce.date().optional(),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
   entity: z.enum([
@@ -236,6 +272,10 @@ export const mutationSchema = z.object({
     "harvest",
     "stock_transfer",
     "stock_count",
+    "finance_account",
+    "cost_center",
+    "finance_entry",
+    "finance_settle",
   ]),
   op: z.literal("insert"),
   payload: z.unknown(),
@@ -274,6 +314,12 @@ export type BootstrapPackage = {
   stock_movements: Row[];
   field_operations: Row[];
   field_notes: Row[];
+  health_events: Row[];
+  reproduction_events: Row[];
+  harvests: Row[];
+  finance_accounts: Row[];
+  cost_centers: Row[];
+  finance_entries: Row[];
 };
 
 /**
@@ -381,11 +427,65 @@ export async function bootstrapPackage(
         ),
       ]);
 
+    const [
+      healthEvents,
+      reproductionEvents,
+      harvests,
+      financeAccounts,
+      costCenters,
+      financeEntries,
+    ] = await Promise.all([
+      rowsOf(
+        db,
+        sql`select * from health_event
+            where org_id = ${orgId}
+            order by applied_at desc
+            limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from reproduction_event
+            where org_id = ${orgId}
+            order by occurred_at desc
+            limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from harvest
+            where org_id = ${orgId}
+            order by harvested_at desc
+            limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from finance_account
+            where org_id = ${orgId} and deleted_at is null
+            order by name`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from cost_center
+            where org_id = ${orgId} and deleted_at is null
+            order by name`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from finance_entry
+            where org_id = ${orgId} and deleted_at is null
+            order by due_date desc
+            limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
+      ),
+    ]);
+
     const complete =
       weighings.length <= BOOTSTRAP_EVENT_LIMIT &&
       stockMovements.length <= BOOTSTRAP_EVENT_LIMIT &&
       fieldOperations.length <= BOOTSTRAP_EVENT_LIMIT &&
-      fieldNotes.length <= BOOTSTRAP_EVENT_LIMIT;
+      fieldNotes.length <= BOOTSTRAP_EVENT_LIMIT &&
+      healthEvents.length <= BOOTSTRAP_EVENT_LIMIT &&
+      reproductionEvents.length <= BOOTSTRAP_EVENT_LIMIT &&
+      harvests.length <= BOOTSTRAP_EVENT_LIMIT &&
+      financeEntries.length <= BOOTSTRAP_EVENT_LIMIT;
 
     if (weighings.length > BOOTSTRAP_EVENT_LIMIT) {
       weighings.length = BOOTSTRAP_EVENT_LIMIT;
@@ -398,6 +498,18 @@ export async function bootstrapPackage(
     }
     if (fieldNotes.length > BOOTSTRAP_EVENT_LIMIT) {
       fieldNotes.length = BOOTSTRAP_EVENT_LIMIT;
+    }
+    if (healthEvents.length > BOOTSTRAP_EVENT_LIMIT) {
+      healthEvents.length = BOOTSTRAP_EVENT_LIMIT;
+    }
+    if (reproductionEvents.length > BOOTSTRAP_EVENT_LIMIT) {
+      reproductionEvents.length = BOOTSTRAP_EVENT_LIMIT;
+    }
+    if (harvests.length > BOOTSTRAP_EVENT_LIMIT) {
+      harvests.length = BOOTSTRAP_EVENT_LIMIT;
+    }
+    if (financeEntries.length > BOOTSTRAP_EVENT_LIMIT) {
+      financeEntries.length = BOOTSTRAP_EVENT_LIMIT;
     }
 
     return {
@@ -414,6 +526,12 @@ export async function bootstrapPackage(
       stock_movements: stockMovements,
       field_operations: fieldOperations,
       field_notes: fieldNotes,
+      health_events: healthEvents,
+      reproduction_events: reproductionEvents,
+      harvests,
+      finance_accounts: financeAccounts,
+      cost_centers: costCenters,
+      finance_entries: financeEntries,
     };
   });
 }
@@ -1633,6 +1751,228 @@ async function countStock(
   return result;
 }
 
+async function insertFinanceAccount(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = financeAccountPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(financeAccount)
+      .values({
+        id: payload.id,
+        orgId,
+        name: payload.name,
+        kind: payload.kind,
+        openingBalanceCents: payload.opening_balance_cents ?? 0,
+      })
+      .onConflictDoNothing({ target: financeAccount.id })
+      .returning({ id: financeAccount.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function insertCostCenter(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = costCenterPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(costCenter)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id ?? null,
+        name: payload.name,
+        kind: payload.kind,
+      })
+      .onConflictDoNothing({ target: costCenter.id })
+      .returning({ id: costCenter.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function insertFinanceEntry(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = financeEntryPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(financeEntry)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id ?? null,
+        costCenterId: payload.cost_center_id ?? null,
+        accountId: payload.account_id ?? null,
+        kind: payload.kind,
+        description: payload.description,
+        amountCents: payload.amount_cents,
+        dueDate: payload.due_date,
+        category: payload.category ?? null,
+        notes: payload.notes ?? null,
+        deviceId,
+        clientMutationId: mutation.client_mutation_id,
+      })
+      .onConflictDoNothing({
+        target: [financeEntry.orgId, financeEntry.clientMutationId],
+      })
+      .returning({ id: financeEntry.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function settleFinanceEntry(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = financeSettlePayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const remembered = await readRemembered(orgId, mutation.client_mutation_id);
+  if (remembered) return remembered;
+
+  const updated = await asUser(userId, (db) =>
+    db
+      .update(financeEntry)
+      .set({
+        status: "paid",
+        paidAt: payload.paid_at ?? new Date(),
+        accountId: payload.account_id ?? null,
+      })
+      .where(
+        and(
+          eq(financeEntry.id, payload.entry_id),
+          eq(financeEntry.orgId, orgId),
+        ),
+      )
+      .returning({ id: financeEntry.id }),
+  );
+
+  if (updated.length === 0) {
+    return rejected(mutation.client_mutation_id, "NOT_FOUND");
+  }
+
+  const result: PushItemResult = {
+    client_mutation_id: mutation.client_mutation_id,
+    status: "applied",
+    id: payload.entry_id,
+  };
+  await rememberMutation(orgId, mutation, 200, result);
+  return result;
+}
+
+async function dispatchMutation(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  switch (mutation.entity) {
+    case "weighing":
+      return insertWeighing(userId, orgId, mutation, deviceId);
+    case "field_note":
+      return insertFieldNote(userId, orgId, mutation, deviceId);
+    case "animal":
+      return insertAnimal(userId, orgId, mutation);
+    case "animal_update":
+      return updateAnimal(userId, orgId, mutation, deviceId);
+    case "lot":
+      return insertLot(userId, orgId, mutation);
+    case "animal_move":
+      return moveAnimal(userId, orgId, mutation);
+    case "item":
+      return insertItem(userId, orgId, mutation);
+    case "warehouse":
+      return insertWarehouse(userId, orgId, mutation);
+    case "stock_movement":
+      return insertStockMovement(userId, orgId, mutation);
+    case "stock_transfer":
+      return transferStock(userId, orgId, mutation, deviceId);
+    case "stock_count":
+      return countStock(userId, orgId, mutation, deviceId);
+    case "field":
+      return insertField(userId, orgId, mutation);
+    case "field_operation":
+      return insertFieldOperation(userId, orgId, mutation, deviceId);
+    case "health_event":
+      return insertHealthEvent(userId, orgId, mutation, deviceId);
+    case "reproduction_event":
+      return insertReproductionEvent(userId, orgId, mutation, deviceId);
+    case "harvest":
+      return insertHarvest(userId, orgId, mutation, deviceId);
+    case "finance_account":
+      return insertFinanceAccount(userId, orgId, mutation);
+    case "cost_center":
+      return insertCostCenter(userId, orgId, mutation);
+    case "finance_entry":
+      return insertFinanceEntry(userId, orgId, mutation, deviceId);
+    case "finance_settle":
+      return settleFinanceEntry(userId, orgId, mutation);
+  }
+}
+
 export async function pushMutations(
   userId: string,
   orgId: string,
@@ -1643,78 +1983,12 @@ export async function pushMutations(
 
   for (const mutation of mutations) {
     try {
-      const result =
-        mutation.entity === "weighing"
-          ? await insertWeighing(userId, orgId, mutation, deviceId)
-          : mutation.entity === "animal"
-            ? await insertAnimal(userId, orgId, mutation)
-            : mutation.entity === "lot"
-              ? await insertLot(userId, orgId, mutation)
-              : mutation.entity === "animal_move"
-                ? await moveAnimal(userId, orgId, mutation)
-                : mutation.entity === "item"
-                  ? await insertItem(userId, orgId, mutation)
-                  : mutation.entity === "warehouse"
-                    ? await insertWarehouse(userId, orgId, mutation)
-                    : mutation.entity === "stock_movement"
-                      ? await insertStockMovement(userId, orgId, mutation)
-                      : mutation.entity === "field"
-                        ? await insertField(userId, orgId, mutation)
-                        : mutation.entity === "field_operation"
-                          ? await insertFieldOperation(
-                              userId,
-                              orgId,
-                              mutation,
-                              deviceId,
-                            )
-                          : mutation.entity === "animal_update"
-                            ? await updateAnimal(
-                                userId,
-                                orgId,
-                                mutation,
-                                deviceId,
-                              )
-                            : mutation.entity === "health_event"
-                              ? await insertHealthEvent(
-                                  userId,
-                                  orgId,
-                                  mutation,
-                                  deviceId,
-                                )
-                              : mutation.entity === "reproduction_event"
-                                ? await insertReproductionEvent(
-                                    userId,
-                                    orgId,
-                                    mutation,
-                                    deviceId,
-                                  )
-                                : mutation.entity === "harvest"
-                                  ? await insertHarvest(
-                                      userId,
-                                      orgId,
-                                      mutation,
-                                      deviceId,
-                                    )
-                                  : mutation.entity === "stock_transfer"
-                                    ? await transferStock(
-                                        userId,
-                                        orgId,
-                                        mutation,
-                                        deviceId,
-                                      )
-                                    : mutation.entity === "stock_count"
-                                      ? await countStock(
-                                          userId,
-                                          orgId,
-                                          mutation,
-                                          deviceId,
-                                        )
-                                      : await insertFieldNote(
-                                          userId,
-                                          orgId,
-                                          mutation,
-                                          deviceId,
-                                        );
+      const result = await dispatchMutation(
+        userId,
+        orgId,
+        mutation,
+        deviceId,
+      );
       results.push(result);
     } catch (error) {
       results.push(

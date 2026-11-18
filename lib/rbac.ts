@@ -54,6 +54,15 @@ export function canManageAgriculture(role: Role): boolean {
   );
 }
 
+export function canManageFinance(role: Role): boolean {
+  return (
+    role === "owner" ||
+    role === "admin" ||
+    role === "manager" ||
+    role === "finance"
+  );
+}
+
 export function canResolveConflicts(role: Role): boolean {
   return role === "owner" || role === "admin" || role === "manager";
 }

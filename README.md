@@ -2,7 +2,7 @@
 
 Gestão de fazenda **mista** (agricultura + pecuária) para o produtor brasileiro. Web (PWA), **offline-first**, multi-tenant.
 
-> **Status:** R0 e R1 funcionais · R2 iniciado (sanidade com carência).
+> **Status:** R0, R1 e R2 funcionais · R3 iniciado (financeiro).
 > Nome de trabalho — identidade visual ainda não definida.
 
 ## O produto em uma frase
@@ -107,7 +107,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 45 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 47 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -120,7 +120,15 @@ Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/re
 - **Importação** (`/importar`): CSV de talhões, animais e estoque inicial, com prévia, validação linha a linha e entrada direta na fila offline.
 - Migrations `0004_health.sql`, `0005_reproduction.sql` e `0006_harvest.sql`, com RLS por fazenda e change feed.
 
-Próximo: R3 — financeiro, custo por hectare e custo por arroba.
+## R3 — financeiro
+
+- **Financeiro** (`/financeiro`): contas a pagar e a receber com vencimento, valor, categoria, fazenda e centro de custo; resumo local de **a pagar**, **a receber**, **vencido** e **saldo liquidado**.
+- **Caixa e bancos**: contas com saldo inicial; a liquidação vincula a conta de caixa e muda o status para paga no aparelho.
+- **Centros de custo** por organização, fazenda ou atividade, prontos para custo/ha e custo/@.
+- **Offline completo**: contas, centros e títulos entram na outbox e sincronizam por `change_log`; o papel `finance` participa da escrita.
+- Migrations `0007_finance.sql` (schema + RLS) e `0008_finance_change_feed.sql` (change feed e recuperação de linhas).
+
+Próximo: fluxo de caixa projetado, importação OFX e custo por hectare/arroba sobre os centros de custo.
 
 ## Documentação
 

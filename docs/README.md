@@ -23,6 +23,8 @@ Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qu
 | — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | ✅ |
 | — | `adr/` | Decisões arquiteturais registradas | ✅ |
 | — | `db/0001_r0.sql` | Migration canônica do R0 (schema + RLS + auditoria) | ✅ |
+| — | `db/0008_finance_change_feed.sql` | Change feed de contas e centros de custo (R3) | ✅ |
+| — | `db/0007_finance.sql` | Financeiro: contas, centros de custo e títulos (R3) | ✅ |
 | — | `db/0006_harvest.sql` | Colheita e produtividade (R2) | ✅ |
 | — | `db/0005_reproduction.sql` | Reprodução: cio, IATF, diagnóstico, parto (R2) | ✅ |
 | — | `db/0004_health.sql` | Sanidade com carência (R2) | ✅ |

@@ -894,6 +894,111 @@ test("contagem de inventário gera ajuste calculado no servidor", async () => {
   assert.equal((adjust.row as Record<string, unknown>).kind, "adjust");
 });
 
+test("push registra financeiro e liquida conta", async () => {
+  const accountId = "00000000-0000-4000-8000-000000007001";
+  const centerId = "00000000-0000-4000-8000-000000007002";
+  const entryId = "00000000-0000-4000-8000-000000007003";
+
+  const created = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000007004",
+      entity: "finance_account",
+      op: "insert",
+      payload: {
+        id: accountId,
+        name: "Conta principal",
+        kind: "bank",
+      },
+    },
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000007005",
+      entity: "cost_center",
+      op: "insert",
+      payload: {
+        id: centerId,
+        name: "Lavoura 25/26",
+        farm_id: F1,
+        kind: "field",
+      },
+    },
+  ]);
+  assert.equal(created[0].status, "applied");
+  assert.equal(created[1].status, "applied");
+
+  const entry: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000007006",
+    entity: "finance_entry",
+    op: "insert",
+    payload: {
+      id: entryId,
+      farm_id: F1,
+      cost_center_id: centerId,
+      kind: "payable",
+      description: "Adubo",
+      amount_cents: 150000,
+      due_date: "2026-12-10",
+    },
+  };
+
+  const applied = await pushMutations(U1, O1, [entry]);
+  assert.equal(applied[0].status, "applied");
+
+  const retry = await pushMutations(U1, O1, [entry]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const settle = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000007007",
+      entity: "finance_settle",
+      op: "insert",
+      payload: { entry_id: entryId, account_id: accountId },
+    },
+  ]);
+  assert.equal(settle[0].status, "applied");
+
+  const page = await pullChanges(U1, O1, 0, null, 500);
+  const accountRow = page.changes.find(
+    (change) => change.table === "finance_account" && change.id === accountId,
+  );
+  assert.ok(accountRow);
+  const centerRow = page.changes.find(
+    (change) => change.table === "cost_center" && change.id === centerId,
+  );
+  assert.ok(centerRow);
+
+  const latest = [...page.changes]
+    .reverse()
+    .find(
+      (change) =>
+        change.table === "finance_entry" && change.id === entryId,
+    );
+  assert.ok(latest);
+  assert.equal((latest.row as Record<string, unknown>).status, "paid");
+
+  const pkg = await bootstrapPackage(U1, O1);
+  assert.ok(pkg.finance_accounts.some((row) => row.id === accountId));
+  assert.ok(pkg.cost_centers.some((row) => row.id === centerId));
+  assert.ok(pkg.finance_entries.some((row) => row.id === entryId));
+
+  const denied = await pushMutations(U3, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000007008",
+      entity: "finance_entry",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000007009",
+        farm_id: F1,
+        kind: "payable",
+        description: "Proibido",
+        amount_cents: 100,
+        due_date: "2026-12-10",
+      },
+    },
+  ]);
+  assert.equal(denied[0].status, "rejected");
+  assert.equal(denied[0].code, "FORBIDDEN");
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

@@ -16,6 +16,7 @@ import {
   Syringe,
   Upload,
   Users,
+  Wallet,
   Wheat,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ const items = [
   { href: "/sanidade", label: "Sanidade", icon: Syringe },
   { href: "/reproducao", label: "Reprodução", icon: HeartPulse },
   { href: "/estoque", label: "Estoque", icon: Package },
+  { href: "/financeiro", label: "Financeiro", icon: Wallet },
   { href: "/equipe", label: "Equipe", icon: Users },
   { href: "/auditoria", label: "Auditoria", icon: ScrollText },
   { href: "/conflitos", label: "Conflitos", icon: AlertTriangle },

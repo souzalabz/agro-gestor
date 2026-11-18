@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { gmdBetween } from "../lib/herd";
 import { healthReleaseDate, healthWithdrawalStatus } from "../lib/health";
+import {
+  formatCents,
+  formatDueDate,
+  isOverdue,
+  localToday,
+  summarizeFinance,
+} from "../lib/finance";
+import type { LocalFinanceEntry } from "../lib/offline/db";
 import { productivityScHa, toSacas } from "../lib/harvest";
 import {
   isHeaderRow,
@@ -150,4 +158,70 @@ test("importação: CSV, números e vocabulário do campo", () => {
 
   assert.equal(isHeaderRow(["Nome", "Área"], ["nome", "area"]), true);
   assert.equal(isHeaderRow(["Talhão 1", "42"], ["nome", "area"]), false);
+});
+
+test("financeiro: formata valores, vencimento e resume contas", () => {
+  assert.ok(formatCents(150000).includes("1.500,00"));
+  assert.equal(formatDueDate("2026-12-10"), "10/12/2026");
+  assert.equal(formatDueDate("2026-12-10T12:00:00Z"), "10/12/2026");
+  assert.equal(formatDueDate(""), "—");
+  assert.equal(localToday(new Date(2026, 10, 18, 23, 30)), "2026-11-18");
+
+  assert.equal(isOverdue("2026-12-01", "open", "2026-12-10"), true);
+  assert.equal(isOverdue("2026-12-01", "paid", "2026-12-10"), false);
+  assert.equal(isOverdue("2026-12-20", "open", "2026-12-10"), false);
+
+  const base: LocalFinanceEntry = {
+    id: "base",
+    farm_id: null,
+    cost_center_id: null,
+    account_id: null,
+    kind: "payable",
+    status: "open",
+    description: "Conta",
+    amount_cents: 0,
+    due_date: "2026-12-10",
+    paid_at: null,
+    category: null,
+    notes: null,
+  };
+
+  const entries: LocalFinanceEntry[] = [
+    {
+      ...base,
+      id: "1",
+      kind: "payable",
+      amount_cents: 10000,
+      due_date: "2026-12-01",
+    },
+    {
+      ...base,
+      id: "2",
+      kind: "receivable",
+      amount_cents: 25000,
+      due_date: "2026-12-20",
+    },
+    {
+      ...base,
+      id: "3",
+      kind: "payable",
+      status: "paid",
+      amount_cents: 5000,
+      due_date: "2026-11-01",
+    },
+    {
+      ...base,
+      id: "4",
+      kind: "receivable",
+      status: "paid",
+      amount_cents: 30000,
+      due_date: "2026-11-05",
+    },
+  ];
+
+  const summary = summarizeFinance(entries, "2026-12-10");
+  assert.equal(summary.openPayableCents, 10000);
+  assert.equal(summary.openReceivableCents, 25000);
+  assert.equal(summary.overdueCents, 10000);
+  assert.equal(summary.paidBalanceCents, 25000);
 });

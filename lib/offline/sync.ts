@@ -3,6 +3,7 @@ import {
   type AgroDB,
   type AnimalCategory,
   type AnimalSex,
+  type FinanceKind,
   type HarvestUnit,
   type HealthKind,
   type LocalNote,
@@ -50,6 +51,12 @@ type BootstrapPayload = {
   stock_movements?: Row[];
   field_operations?: Row[];
   field_notes?: Row[];
+  health_events?: Row[];
+  reproduction_events?: Row[];
+  harvests?: Row[];
+  finance_accounts?: Row[];
+  cost_centers?: Row[];
+  finance_entries?: Row[];
 };
 
 type Row = Record<string, unknown>;
@@ -931,6 +938,190 @@ export async function recordHarvest(input: {
   return id;
 }
 
+export async function recordFinanceAccount(input: {
+  name: string;
+  kind: "cash" | "bank";
+  openingBalanceCents?: number;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const name = input.name.trim();
+  const opening = input.openingBalanceCents ?? 0;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "finance_account",
+    op: "insert",
+    payload: {
+      id,
+      name,
+      kind: input.kind,
+      opening_balance_cents: opening,
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.financeAccounts, db.outbox, async () => {
+    await db.financeAccounts.put({
+      id,
+      name,
+      kind: input.kind,
+      opening_balance_cents: opening,
+      is_active: true,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+export async function recordCostCenter(input: {
+  name: string;
+  farmId?: string | null;
+  kind?: "general" | "field" | "lot" | "activity";
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const name = input.name.trim();
+  const kind = input.kind ?? "general";
+  const farmId = input.farmId ?? null;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "cost_center",
+    op: "insert",
+    payload: {
+      id,
+      name,
+      farm_id: farmId,
+      kind,
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.costCenters, db.outbox, async () => {
+    await db.costCenters.put({ id, name, farm_id: farmId, kind });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+export async function recordFinanceEntry(input: {
+  kind: FinanceKind;
+  description: string;
+  amountCents: number;
+  dueDate: string;
+  farmId?: string | null;
+  costCenterId?: string | null;
+  accountId?: string | null;
+  category?: string | null;
+  notes?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const description = input.description.trim();
+  const farmId = input.farmId ?? null;
+  const costCenterId = input.costCenterId ?? null;
+  const accountId = input.accountId ?? null;
+  const category = input.category?.trim() ? input.category.trim() : null;
+  const notes = input.notes?.trim() ? input.notes.trim() : null;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "finance_entry",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: farmId,
+      cost_center_id: costCenterId,
+      account_id: accountId,
+      kind: input.kind,
+      description,
+      amount_cents: input.amountCents,
+      due_date: input.dueDate,
+      ...(category ? { category } : {}),
+      ...(notes ? { notes } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.financeEntries, db.outbox, async () => {
+    await db.financeEntries.put({
+      id,
+      farm_id: farmId,
+      cost_center_id: costCenterId,
+      account_id: accountId,
+      kind: input.kind,
+      status: "open",
+      description,
+      amount_cents: input.amountCents,
+      due_date: input.dueDate,
+      paid_at: null,
+      category,
+      notes,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+export async function settleFinanceEntry(input: {
+  entryId: string;
+  accountId?: string | null;
+}): Promise<void> {
+  const db = getOfflineDb();
+  const paidAt = new Date().toISOString();
+  const accountId = input.accountId ?? null;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "finance_settle",
+    op: "insert",
+    payload: {
+      entry_id: input.entryId,
+      account_id: accountId,
+      paid_at: paidAt,
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.financeEntries, db.outbox, async () => {
+    const entry = await db.financeEntries.get(input.entryId);
+    if (entry) {
+      await db.financeEntries.put({
+        ...entry,
+        status: "paid",
+        paid_at: paidAt,
+        account_id: accountId ?? entry.account_id,
+      });
+    }
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+}
+
 async function flushPush(db: AgroDB): Promise<void> {
   const all = await db.outbox.toArray();
   const batch = all
@@ -1295,6 +1486,54 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
           });
         }
         break;
+      case "finance_account":
+        if (deleted) {
+          await db.financeAccounts.delete(change.id);
+        } else {
+          await db.financeAccounts.put({
+            id: change.id,
+            name: asText(row?.name),
+            kind: row?.kind === "cash" ? "cash" : "bank",
+            opening_balance_cents: Number(row?.opening_balance_cents ?? 0),
+            is_active: row?.is_active !== false,
+          });
+        }
+        break;
+      case "cost_center":
+        if (deleted) {
+          await db.costCenters.delete(change.id);
+        } else {
+          await db.costCenters.put({
+            id: change.id,
+            name: asText(row?.name),
+            farm_id: asNullableText(row?.farm_id),
+            kind: asText(row?.kind) || "general",
+          });
+        }
+        break;
+      case "finance_entry":
+        if (deleted) {
+          await db.financeEntries.delete(change.id);
+        } else {
+          await db.financeEntries.put({
+            id: change.id,
+            farm_id: asNullableText(row?.farm_id),
+            cost_center_id: asNullableText(row?.cost_center_id),
+            account_id: asNullableText(row?.account_id),
+            kind: row?.kind === "receivable" ? "receivable" : "payable",
+            status:
+              row?.status === "paid" || row?.status === "canceled"
+                ? row.status
+                : "open",
+            description: asText(row?.description),
+            amount_cents: Number(row?.amount_cents ?? 0),
+            due_date: asText(row?.due_date),
+            paid_at: asNullableText(row?.paid_at),
+            category: asNullableText(row?.category),
+            notes: asNullableText(row?.notes),
+          });
+        }
+        break;
       default:
         break;
     }
@@ -1357,6 +1596,12 @@ async function bootstrapLocalData(): Promise<boolean> {
   add("stock_movement", payload.stock_movements);
   add("field_operation", payload.field_operations);
   add("field_note", payload.field_notes);
+  add("health_event", payload.health_events);
+  add("reproduction_event", payload.reproduction_events);
+  add("harvest", payload.harvests);
+  add("finance_account", payload.finance_accounts);
+  add("cost_center", payload.cost_centers);
+  add("finance_entry", payload.finance_entries);
 
   await applyChanges(db, changes);
 
@@ -1470,6 +1715,9 @@ export async function clearOfflineData(): Promise<void> {
       db.healthEvents.clear(),
       db.reproductionEvents.clear(),
       db.harvests.clear(),
+      db.financeAccounts.clear(),
+      db.costCenters.clear(),
+      db.financeEntries.clear(),
       db.notes.clear(),
       db.outbox.clear(),
       db.meta.clear(),
@@ -1495,6 +1743,9 @@ export async function resetLocalData(): Promise<SyncSnapshot> {
     db.healthEvents.clear(),
     db.reproductionEvents.clear(),
     db.harvests.clear(),
+    db.financeAccounts.clear(),
+    db.costCenters.clear(),
+    db.financeEntries.clear(),
     db.notes.clear(),
   ]);
   await db.meta.put({ key: "lastSeq", value: "0" });

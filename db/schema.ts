@@ -2,6 +2,7 @@ import {
   bigint,
   boolean,
   char,
+  date,
   integer,
   jsonb,
   numeric,
@@ -640,4 +641,76 @@ export const harvest = pgTable("harvest", {
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
+});
+
+export const financeKind = pgEnum("finance_kind", ["payable", "receivable"]);
+export const financeStatus = pgEnum("finance_status", [
+  "open",
+  "paid",
+  "canceled",
+]);
+export const financeAccountKind = pgEnum("finance_account_kind", [
+  "cash",
+  "bank",
+]);
+
+export const financeAccount = pgTable("finance_account", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  name: text("name").notNull(),
+  kind: financeAccountKind("kind").notNull().default("bank"),
+  openingBalanceCents: bigint("opening_balance_cents", { mode: "number" })
+    .notNull()
+    .default(0),
+  isActive: boolean("is_active").notNull().default(true),
+  rowVersion: bigint("row_version", { mode: "number" }).notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const costCenter = pgTable("cost_center", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id"),
+  name: text("name").notNull(),
+  kind: text("kind").notNull().default("general"),
+  rowVersion: bigint("row_version", { mode: "number" }).notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const financeEntry = pgTable("finance_entry", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id"),
+  costCenterId: uuid("cost_center_id"),
+  accountId: uuid("account_id"),
+  kind: financeKind("kind").notNull(),
+  status: financeStatus("status").notNull().default("open"),
+  description: text("description").notNull(),
+  amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+  dueDate: date("due_date").notNull(),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  category: text("category"),
+  notes: text("notes"),
+  deviceId: uuid("device_id"),
+  createdBy: uuid("created_by"),
+  clientMutationId: uuid("client_mutation_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
 });
