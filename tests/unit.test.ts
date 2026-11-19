@@ -3,6 +3,11 @@ import test from "node:test";
 import { gmdBetween } from "../lib/herd";
 import { healthReleaseDate, healthWithdrawalStatus } from "../lib/health";
 import {
+  farmCosts,
+  fieldCosts,
+  unallocatedCostCents,
+} from "../lib/costs";
+import {
   cashFlowByMonth,
   cashPosition,
   formatCents,
@@ -14,8 +19,12 @@ import {
   summarizeFinance,
 } from "../lib/finance";
 import type {
+  LocalCostCenter,
+  LocalFarm,
+  LocalField,
   LocalFinanceAccount,
   LocalFinanceEntry,
+  LocalLot,
 } from "../lib/offline/db";
 import { productivityScHa, toSacas } from "../lib/harvest";
 import {
@@ -333,4 +342,171 @@ test("financeiro: fluxo de caixa realizado e projetado", () => {
     104000,
   );
   assert.equal(formatMonth("2026-11"), "nov/2026");
+});
+
+test("custos: rateia por talhão e separa estrutura e lote", () => {
+  const farms: LocalFarm[] = [
+    {
+      id: "farm1",
+      name: "Fazenda 1",
+      city: null,
+      state: null,
+      total_area_ha: null,
+    },
+  ];
+  const fields: LocalField[] = [
+    { id: "fieldA", farm_id: "farm1", name: "Talhão A", area_ha: "10" },
+    { id: "fieldB", farm_id: "farm1", name: "Talhão B", area_ha: "0" },
+  ];
+  const lots: LocalLot[] = [
+    { id: "lot1", farm_id: "farm1", name: "Lote 1" },
+  ];
+  const centers: LocalCostCenter[] = [
+    {
+      id: "cA",
+      name: "Soja A",
+      farm_id: "farm1",
+      field_id: "fieldA",
+      lot_id: null,
+      kind: "field",
+    },
+    {
+      id: "cB",
+      name: "Soja B",
+      farm_id: "farm1",
+      field_id: "fieldB",
+      lot_id: null,
+      kind: "field",
+    },
+    {
+      id: "cFarm",
+      name: "Estrutura",
+      farm_id: "farm1",
+      field_id: null,
+      lot_id: null,
+      kind: "general",
+    },
+    {
+      id: "cLot",
+      name: "Engorda",
+      farm_id: "farm1",
+      field_id: null,
+      lot_id: "lot1",
+      kind: "lot",
+    },
+    {
+      id: "cOrg",
+      name: "Organização",
+      farm_id: null,
+      field_id: null,
+      lot_id: null,
+      kind: "general",
+    },
+  ];
+
+  const base: LocalFinanceEntry = {
+    id: "base",
+    farm_id: null,
+    cost_center_id: null,
+    account_id: null,
+    kind: "payable",
+    status: "open",
+    description: "Conta",
+    amount_cents: 0,
+    due_date: "2026-11-30",
+    paid_at: null,
+    category: null,
+    notes: null,
+  };
+
+  const entries: LocalFinanceEntry[] = [
+    {
+      ...base,
+      id: "a-pago",
+      farm_id: "farm1",
+      cost_center_id: "cA",
+      status: "paid",
+      amount_cents: 10000,
+      paid_at: "2026-11-05T12:00:00.000Z",
+    },
+    {
+      ...base,
+      id: "a-aberto",
+      farm_id: "farm1",
+      cost_center_id: "cA",
+      amount_cents: 5000,
+    },
+    {
+      ...base,
+      id: "receber",
+      farm_id: "farm1",
+      cost_center_id: "cA",
+      kind: "receivable",
+      amount_cents: 9999,
+    },
+    {
+      ...base,
+      id: "cancelada",
+      farm_id: "farm1",
+      cost_center_id: "cA",
+      status: "canceled",
+      amount_cents: 777,
+    },
+    {
+      ...base,
+      id: "b-sem-area",
+      farm_id: "farm1",
+      cost_center_id: "cB",
+      amount_cents: 4000,
+    },
+    {
+      ...base,
+      id: "estrutura",
+      cost_center_id: "cFarm",
+      amount_cents: 2000,
+    },
+    {
+      ...base,
+      id: "fazenda-sem-centro",
+      farm_id: "farm1",
+      amount_cents: 1000,
+    },
+    {
+      ...base,
+      id: "lote",
+      farm_id: "farm1",
+      cost_center_id: "cLot",
+      amount_cents: 800,
+    },
+    {
+      ...base,
+      id: "organizacao",
+      cost_center_id: "cOrg",
+      amount_cents: 3000,
+    },
+  ];
+
+  const byField = fieldCosts({ farms, fields, centers, entries });
+  const fieldA = byField.find((field) => field.fieldId === "fieldA");
+  const fieldB = byField.find((field) => field.fieldId === "fieldB");
+  assert.ok(fieldA);
+  assert.ok(fieldB);
+  assert.equal(fieldA.costCents, 15000);
+  assert.equal(fieldA.costPerHaCents, 1500);
+  assert.equal(fieldA.complete, true);
+  assert.equal(fieldB.costCents, 4000);
+  assert.equal(fieldB.costPerHaCents, null);
+  assert.equal(fieldB.complete, false);
+
+  const byFarm = farmCosts({ farms, fields, lots, centers, entries });
+  assert.equal(byFarm.length, 1);
+  assert.equal(byFarm[0].areaHa, 10);
+  assert.equal(byFarm[0].fieldCostCents, 19000);
+  assert.equal(byFarm[0].overheadCents, 3000);
+  assert.equal(byFarm[0].lotCostCents, 800);
+  assert.equal(byFarm[0].totalCents, 22000);
+  assert.equal(byFarm[0].costPerHaCents, 2200);
+  assert.equal(byFarm[0].complete, true);
+
+  assert.equal(unallocatedCostCents(entries, centers), 3000);
 });

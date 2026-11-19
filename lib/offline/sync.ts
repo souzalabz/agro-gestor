@@ -983,6 +983,8 @@ export async function recordFinanceAccount(input: {
 export async function recordCostCenter(input: {
   name: string;
   farmId?: string | null;
+  fieldId?: string | null;
+  lotId?: string | null;
   kind?: "general" | "field" | "lot" | "activity";
 }): Promise<string> {
   const db = getOfflineDb();
@@ -990,6 +992,8 @@ export async function recordCostCenter(input: {
   const name = input.name.trim();
   const kind = input.kind ?? "general";
   const farmId = input.farmId ?? null;
+  const fieldId = input.fieldId ?? null;
+  const lotId = input.lotId ?? null;
 
   const item: OutboxItem = {
     id: uuidv7(),
@@ -999,6 +1003,8 @@ export async function recordCostCenter(input: {
       id,
       name,
       farm_id: farmId,
+      field_id: fieldId,
+      lot_id: lotId,
       kind,
     },
     client_mutation_id: uuidv7(),
@@ -1009,7 +1015,14 @@ export async function recordCostCenter(input: {
   };
 
   await db.transaction("rw", db.costCenters, db.outbox, async () => {
-    await db.costCenters.put({ id, name, farm_id: farmId, kind });
+    await db.costCenters.put({
+      id,
+      name,
+      farm_id: farmId,
+      field_id: fieldId,
+      lot_id: lotId,
+      kind,
+    });
     await db.outbox.add(item);
   });
 
@@ -1507,6 +1520,8 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
             id: change.id,
             name: asText(row?.name),
             farm_id: asNullableText(row?.farm_id),
+            field_id: asNullableText(row?.field_id),
+            lot_id: asNullableText(row?.lot_id),
             kind: asText(row?.kind) || "general",
           });
         }

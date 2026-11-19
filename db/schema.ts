@@ -677,6 +677,8 @@ export const costCenter = pgTable("cost_center", {
   id: uuid("id").primaryKey(),
   orgId: uuid("org_id").notNull(),
   farmId: uuid("farm_id"),
+  fieldId: uuid("field_id"),
+  lotId: uuid("lot_id"),
   name: text("name").notNull(),
   kind: text("kind").notNull().default("general"),
   rowVersion: bigint("row_version", { mode: "number" }).notNull().default(1),

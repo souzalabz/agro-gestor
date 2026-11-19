@@ -31,8 +31,10 @@ import {
   type FinanceKind,
   type LocalCostCenter,
   type LocalFarm,
+  type LocalField,
   type LocalFinanceAccount,
   type LocalFinanceEntry,
+  type LocalLot,
 } from "@/lib/offline/db";
 import {
   getSyncSnapshot,
@@ -46,6 +48,8 @@ import {
 
 type FinanceData = {
   farms: LocalFarm[];
+  fields: LocalField[];
+  lots: LocalLot[];
   accounts: LocalFinanceAccount[];
   centers: LocalCostCenter[];
   entries: LocalFinanceEntry[];
@@ -113,6 +117,8 @@ export function FinanceClient({ canManage }: { canManage: boolean }) {
 
   const [centerName, setCenterName] = useState("");
   const [centerFarmId, setCenterFarmId] = useState("");
+  const [centerFieldId, setCenterFieldId] = useState("");
+  const [centerLotId, setCenterLotId] = useState("");
   const [centerKind, setCenterKind] = useState<
     "general" | "field" | "lot" | "activity"
   >("general");
@@ -127,15 +133,19 @@ export function FinanceClient({ canManage }: { canManage: boolean }) {
 
   const load = useCallback(async () => {
     const db = getOfflineDb();
-    const [farms, accounts, centers, entries, snapshot] = await Promise.all([
-      db.farms.orderBy("name").toArray(),
-      db.financeAccounts.orderBy("name").toArray(),
-      db.costCenters.orderBy("name").toArray(),
-      db.financeEntries.toArray(),
-      getSyncSnapshot(),
-    ]);
+    const [farms, fields, lots, accounts, centers, entries, snapshot] =
+      await Promise.all([
+        db.farms.orderBy("name").toArray(),
+        db.fields.toArray(),
+        db.lots.orderBy("name").toArray(),
+        db.financeAccounts.orderBy("name").toArray(),
+        db.costCenters.orderBy("name").toArray(),
+        db.financeEntries.toArray(),
+        getSyncSnapshot(),
+      ]);
 
-    setData({ farms, accounts, centers, entries, snapshot });
+    fields.sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+    setData({ farms, fields, lots, accounts, centers, entries, snapshot });
     setFarmId((current) => current || farms[0]?.id || "");
     setCenterFarmId((current) => current || farms[0]?.id || "");
     setSettleAccountId((current) => current || accounts[0]?.id || "");
@@ -191,6 +201,13 @@ export function FinanceClient({ canManage }: { canManage: boolean }) {
     () =>
       new Map((data?.accounts ?? []).map((account) => [account.id, account.name])),
     [data],
+  );
+
+  const centerFields = (data?.fields ?? []).filter(
+    (field) => field.farm_id === centerFarmId,
+  );
+  const centerLots = (data?.lots ?? []).filter(
+    (lot) => lot.farm_id === centerFarmId,
   );
 
   const visibleEntries = useMemo(() => {
@@ -305,9 +322,13 @@ export function FinanceClient({ canManage }: { canManage: boolean }) {
       await recordCostCenter({
         name: centerName,
         farmId: centerFarmId || null,
+        fieldId: centerFieldId || null,
+        lotId: centerLotId || null,
         kind: centerKind,
       });
       setCenterName("");
+      setCenterFieldId("");
+      setCenterLotId("");
       setCenterMessage("Centro de custo criado neste aparelho.");
       await load();
     } catch {
@@ -705,7 +726,11 @@ export function FinanceClient({ canManage }: { canManage: boolean }) {
                       <Select
                         id="centerFarm"
                         value={centerFarmId}
-                        onChange={(event) => setCenterFarmId(event.target.value)}
+                        onChange={(event) => {
+                          setCenterFarmId(event.target.value);
+                          setCenterFieldId("");
+                          setCenterLotId("");
+                        }}
                       >
                         <option value="">Toda a organização</option>
                         {data.farms.map((farm) => (
@@ -715,6 +740,50 @@ export function FinanceClient({ canManage }: { canManage: boolean }) {
                         ))}
                       </Select>
                     </Field>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field
+                        label="Talhão"
+                        htmlFor="centerField"
+                        hint="Opcional. Liga o custo ao custo/ha do talhão."
+                      >
+                        <Select
+                          id="centerField"
+                          value={centerFieldId}
+                          onChange={(event) =>
+                            setCenterFieldId(event.target.value)
+                          }
+                          disabled={centerFields.length === 0}
+                        >
+                          <option value="">Sem talhão</option>
+                          {centerFields.map((field) => (
+                            <option key={field.id} value={field.id}>
+                              {field.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+
+                      <Field
+                        label="Lote"
+                        htmlFor="centerLot"
+                        hint="Opcional. Prepara o custo por arroba do lote."
+                      >
+                        <Select
+                          id="centerLot"
+                          value={centerLotId}
+                          onChange={(event) => setCenterLotId(event.target.value)}
+                          disabled={centerLots.length === 0}
+                        >
+                          <option value="">Sem lote</option>
+                          {centerLots.map((lot) => (
+                            <option key={lot.id} value={lot.id}>
+                              {lot.name}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                    </div>
 
                     <Field label="Tipo" htmlFor="centerKind" required>
                       <Select

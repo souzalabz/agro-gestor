@@ -16,6 +16,7 @@ process.env.PGLITE_DIR = dataDir;
 const U1 = "00000000-0000-4000-8000-000000000001";
 const U2 = "00000000-0000-4000-8000-000000000002";
 const U3 = "00000000-0000-4000-8000-000000000003";
+const U4 = "00000000-0000-4000-8000-000000000004";
 const O1 = "00000000-0000-4000-8000-000000000101";
 const O2 = "00000000-0000-4000-8000-000000000102";
 const F1 = "00000000-0000-4000-8000-000000000201";
@@ -51,7 +52,8 @@ before(async () => {
     insert into app_user (id, email, password_hash, full_name) values
       ('${U1}', 'u1@teste.local', 'x', 'Usuario 1'),
       ('${U2}', 'u2@teste.local', 'x', 'Usuario 2'),
-      ('${U3}', 'u3@teste.local', 'x', 'Usuario 3');
+      ('${U3}', 'u3@teste.local', 'x', 'Usuario 3'),
+      ('${U4}', 'u4@teste.local', 'x', 'Usuario 4');
 
     insert into organization (id, name, slug, plan_code) values
       ('${O1}', 'Org 1', 'org-1', 'trial'),
@@ -65,10 +67,12 @@ before(async () => {
     insert into membership (id, org_id, user_id, role, status) values
       ('00000000-0000-4000-8000-000000000401', '${O1}', '${U1}', 'manager', 'active'),
       ('00000000-0000-4000-8000-000000000402', '${O2}', '${U2}', 'manager', 'active'),
-      ('00000000-0000-4000-8000-000000000403', '${O1}', '${U3}', 'field_worker', 'active');
+      ('00000000-0000-4000-8000-000000000403', '${O1}', '${U3}', 'field_worker', 'active'),
+      ('00000000-0000-4000-8000-000000000405', '${O1}', '${U4}', 'manager', 'active');
 
     insert into membership_farm (id, org_id, membership_id, farm_id) values
-      ('00000000-0000-4000-8000-000000000404', '${O1}', '00000000-0000-4000-8000-000000000403', '${F1}');
+      ('00000000-0000-4000-8000-000000000404', '${O1}', '00000000-0000-4000-8000-000000000403', '${F1}'),
+      ('00000000-0000-4000-8000-000000000406', '${O1}', '00000000-0000-4000-8000-000000000405', '${F1}');
 
     insert into animal (id, org_id, farm_id, tag, sex, category) values
       ('${ANIMAL1}', '${O1}', '${F1}', 'B001', 'female', 'cow'),
@@ -918,6 +922,7 @@ test("push registra financeiro e liquida conta", async () => {
         id: centerId,
         name: "Lavoura 25/26",
         farm_id: F1,
+        field_id: "00000000-0000-4000-8000-000000001001",
         kind: "field",
       },
     },
@@ -965,6 +970,10 @@ test("push registra financeiro e liquida conta", async () => {
     (change) => change.table === "cost_center" && change.id === centerId,
   );
   assert.ok(centerRow);
+  assert.equal(
+    (centerRow.row as Record<string, unknown>).field_id,
+    "00000000-0000-4000-8000-000000001001",
+  );
 
   const latest = [...page.changes]
     .reverse()
@@ -997,6 +1006,65 @@ test("push registra financeiro e liquida conta", async () => {
   ]);
   assert.equal(denied[0].status, "rejected");
   assert.equal(denied[0].code, "FORBIDDEN");
+});
+
+test("centro de custo respeita escopo de fazenda e vínculo de talhão", async () => {
+  const fieldId = "00000000-0000-4000-8000-000000001001";
+
+  const deniedFarm = await pushMutations(U4, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000007101",
+      entity: "cost_center",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000007102",
+        name: "Fora do escopo",
+        farm_id: F3,
+      },
+    },
+  ]);
+  assert.equal(deniedFarm[0].status, "rejected");
+  assert.equal(deniedFarm[0].code, "FORBIDDEN");
+
+  const deniedField = await pushMutations(U4, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000007103",
+      entity: "cost_center",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000007104",
+        name: "Misturado",
+        farm_id: F3,
+        field_id: fieldId,
+      },
+    },
+  ]);
+  assert.equal(deniedField[0].status, "rejected");
+  assert.equal(deniedField[0].code, "FORBIDDEN");
+
+  const allowed = await pushMutations(U4, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000007105",
+      entity: "cost_center",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000007106",
+        name: "Soja da sede",
+        farm_id: F1,
+        field_id: fieldId,
+      },
+    },
+  ]);
+  assert.equal(allowed[0].status, "applied");
+
+  const page = await pullChanges(U4, O1, 0, null, 500);
+  const row = page.changes.find(
+    (change) =>
+      change.table === "cost_center" &&
+      change.id === "00000000-0000-4000-8000-000000007106",
+  );
+  assert.ok(row);
+  assert.equal((row.row as Record<string, unknown>).field_id, fieldId);
 });
 
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
