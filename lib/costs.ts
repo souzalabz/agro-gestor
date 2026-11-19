@@ -1,9 +1,13 @@
 import type {
+  AnimalCategory,
+  LocalAnimal,
+  LocalCarcassYield,
   LocalCostCenter,
   LocalFarm,
   LocalField,
   LocalFinanceEntry,
   LocalLot,
+  LocalWeighing,
 } from "@/lib/offline/db";
 
 function isCost(entry: LocalFinanceEntry): boolean {
@@ -175,4 +179,137 @@ export function unallocatedCostCents(
     }
     return total;
   }, 0);
+}
+
+export type LotCost = {
+  lotId: string;
+  lotName: string;
+  farmId: string;
+  farmName: string;
+  headCount: number;
+  weighedCount: number;
+  missingWeighings: number;
+  missingYields: number;
+  liveWeightKg: number;
+  arrobas: number;
+  costCents: number;
+  costPerArrobaCents: number | null;
+  complete: boolean;
+  latestWeighingAt: string | null;
+  entries: LocalFinanceEntry[];
+};
+
+export function lotCosts(input: {
+  farms: LocalFarm[];
+  lots: LocalLot[];
+  animals: LocalAnimal[];
+  weighings: LocalWeighing[];
+  centers: LocalCostCenter[];
+  entries: LocalFinanceEntry[];
+  yields: LocalCarcassYield[];
+}): LotCost[] {
+  const farmNames = new Map(input.farms.map((farm) => [farm.id, farm.name]));
+  const yieldByCategory = new Map<AnimalCategory, number>(
+    input.yields.map((row) => [row.category, row.yield_percent]),
+  );
+  const latestWeighing = new Map<string, LocalWeighing>();
+
+  for (const weighing of input.weighings) {
+    const current = latestWeighing.get(weighing.animal_id);
+    if (!current || weighing.measured_at > current.measured_at) {
+      latestWeighing.set(weighing.animal_id, weighing);
+    }
+  }
+
+  const centerByLot = new Map(
+    input.centers
+      .filter((center) => Boolean(center.lot_id))
+      .map((center) => [center.id, center.lot_id as string]),
+  );
+  const entriesByLot = new Map<string, LocalFinanceEntry[]>();
+
+  for (const entry of input.entries) {
+    if (!isCost(entry) || !entry.cost_center_id) continue;
+    const lotId = centerByLot.get(entry.cost_center_id);
+    if (!lotId) continue;
+    const list = entriesByLot.get(lotId) ?? [];
+    list.push(entry);
+    entriesByLot.set(lotId, list);
+  }
+
+  return input.lots
+    .map((lot) => {
+      const animals = input.animals.filter(
+        (animal) => animal.lot_id === lot.id && animal.status !== "dead",
+      );
+      let liveWeightKg = 0;
+      let arrobas = 0;
+      let weighedCount = 0;
+      let missingWeighings = 0;
+      let missingYields = 0;
+      let latestWeighingAt: string | null = null;
+
+      for (const animal of animals) {
+        const weighing = latestWeighing.get(animal.id);
+        if (!weighing) {
+          missingWeighings += 1;
+          continue;
+        }
+
+        const weightKg = Number(weighing.weight_kg);
+        if (!Number.isFinite(weightKg) || weightKg <= 0) {
+          missingWeighings += 1;
+          continue;
+        }
+
+        weighedCount += 1;
+        liveWeightKg += weightKg;
+        if (!latestWeighingAt || weighing.measured_at > latestWeighingAt) {
+          latestWeighingAt = weighing.measured_at;
+        }
+
+        const yieldPercent = yieldByCategory.get(animal.category);
+        if (!yieldPercent) {
+          missingYields += 1;
+          continue;
+        }
+        arrobas += (weightKg * (yieldPercent / 100)) / 15;
+      }
+
+      const entries = (entriesByLot.get(lot.id) ?? []).sort((a, b) =>
+        a.due_date.localeCompare(b.due_date),
+      );
+      const costCents = sumCents(entries);
+      const complete =
+        animals.length > 0 &&
+        missingWeighings === 0 &&
+        missingYields === 0 &&
+        costCents > 0 &&
+        arrobas > 0;
+
+      return {
+        lotId: lot.id,
+        lotName: lot.name,
+        farmId: lot.farm_id,
+        farmName: farmNames.get(lot.farm_id) ?? "Fazenda",
+        headCount: animals.length,
+        weighedCount,
+        missingWeighings,
+        missingYields,
+        liveWeightKg: Math.round(liveWeightKg * 10) / 10,
+        arrobas: Math.round(arrobas * 100) / 100,
+        costCents,
+        costPerArrobaCents: complete
+          ? Math.round(costCents / arrobas)
+          : null,
+        complete,
+        latestWeighingAt,
+        entries,
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.farmName.localeCompare(b.farmName, "pt-BR") ||
+        a.lotName.localeCompare(b.lotName, "pt-BR"),
+    );
 }

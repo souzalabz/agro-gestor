@@ -107,7 +107,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 50 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 52 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -127,10 +127,11 @@ Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/re
 - **Fluxo de caixa**: saldo em caixa, realizado do mês e projeção de 30 dias, com tabela mensal separando entradas/saídas realizadas e títulos em aberto.
 - **Centros de custo** por organização, fazenda, talhão ou lote, prontos para custo/ha e custo/@.
 - **Custo por hectare** (`/custos`): rateio pelo centro de custo do talhão, estrutura da fazenda separada, custos de lote fora do custo/ha e **origem de cada número** com os lançamentos que compõem o valor. Número incompleto é explícito, nunca R$ 0 silencioso.
-- **Offline completo**: contas, centros e títulos entram na outbox e sincronizam por `change_log`; o papel `finance` participa da escrita.
-- Migrations `0007_finance.sql` (schema + RLS), `0008_finance_change_feed.sql` (change feed e recuperação de linhas) e `0009_cost_allocation.sql` (talhão/lote no centro de custo e escopo de fazenda).
+- **Custo por arroba** (`/custos`): peso vivo mais recente por animal, **rendimento de carcaça por categoria** (parâmetro ajustável, com sugestão de 50%), arrobas produzidas e custo por arroba do lote, com origem nos lançamentos.
+- **Offline completo**: contas, centros, títulos e rendimentos entram na outbox e sincronizam por `change_log`; o papel `finance` participa da escrita.
+- Migrations `0007_finance.sql` (schema + RLS), `0008_finance_change_feed.sql` (change feed e recuperação de linhas), `0009_cost_allocation.sql` (talhão/lote no centro de custo) e `0010_carcass_yield.sql` (rendimento por categoria).
 
-Próximo: custo por arroba com rendimento de carcaça por categoria, importação OFX e fluxo projetado por período.
+Próximo: importação OFX, conciliação bancária e fluxo projetado por período.
 
 ## Documentação
 

@@ -15,6 +15,7 @@ import { asUser, getDb, type Db } from "@/db/pg";
 import { ServiceError } from "@/lib/form";
 import {
   animal,
+  carcassYield,
   changeLog,
   costCenter,
   field,
@@ -255,6 +256,12 @@ const financeSettlePayloadSchema = z.object({
   paid_at: z.coerce.date().optional(),
 });
 
+const carcassYieldPayloadSchema = z.object({
+  id: z.string().uuid(),
+  category: z.enum(["calf", "heifer", "steer", "bull", "cow", "ox"]),
+  yield_percent: z.coerce.number().positive().max(100),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
   entity: z.enum([
@@ -278,6 +285,7 @@ export const mutationSchema = z.object({
     "cost_center",
     "finance_entry",
     "finance_settle",
+    "carcass_yield",
   ]),
   op: z.literal("insert"),
   payload: z.unknown(),
@@ -322,6 +330,7 @@ export type BootstrapPackage = {
   finance_accounts: Row[];
   cost_centers: Row[];
   finance_entries: Row[];
+  carcass_yields: Row[];
 };
 
 /**
@@ -436,6 +445,7 @@ export async function bootstrapPackage(
       financeAccounts,
       costCenters,
       financeEntries,
+      carcassYields,
     ] = await Promise.all([
       rowsOf(
         db,
@@ -476,6 +486,12 @@ export async function bootstrapPackage(
             where org_id = ${orgId} and deleted_at is null
             order by due_date desc
             limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from carcass_yield
+            where org_id = ${orgId}
+            order by category`,
       ),
     ]);
 
@@ -534,6 +550,7 @@ export async function bootstrapPackage(
       finance_accounts: financeAccounts,
       cost_centers: costCenters,
       finance_entries: financeEntries,
+      carcass_yields: carcassYields,
     };
   });
 }
@@ -1927,6 +1944,42 @@ async function settleFinanceEntry(
   return result;
 }
 
+async function upsertCarcassYield(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = carcassYieldPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const upserted = await asUser(userId, (db) =>
+    db
+      .insert(carcassYield)
+      .values({
+        id: payload.id,
+        orgId,
+        category: payload.category,
+        yieldPercent: String(payload.yield_percent),
+      })
+      .onConflictDoUpdate({
+        target: [carcassYield.orgId, carcassYield.category],
+        set: {
+          yieldPercent: String(payload.yield_percent),
+          updatedAt: new Date(),
+        },
+      })
+      .returning({ id: carcassYield.id }),
+  );
+
+  return {
+    ...applied(upserted[0]?.id ?? payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
 async function dispatchMutation(
   userId: string,
   orgId: string,
@@ -1974,6 +2027,8 @@ async function dispatchMutation(
       return insertFinanceEntry(userId, orgId, mutation, deviceId);
     case "finance_settle":
       return settleFinanceEntry(userId, orgId, mutation);
+    case "carcass_yield":
+      return upsertCarcassYield(userId, orgId, mutation);
   }
 }
 

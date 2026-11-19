@@ -169,6 +169,12 @@ export type LocalFinanceEntry = {
   notes: string | null;
 };
 
+export type LocalCarcassYield = {
+  id: string;
+  category: AnimalCategory;
+  yield_percent: number;
+};
+
 export type LocalReproEvent = {
   id: string;
   farm_id: string;
@@ -211,7 +217,8 @@ export type OutboxEntity =
   | "finance_account"
   | "cost_center"
   | "finance_entry"
-  | "finance_settle";
+  | "finance_settle"
+  | "carcass_yield";
 
 export type OutboxItem = {
   seq?: number;
@@ -250,6 +257,7 @@ export class AgroDB extends Dexie {
   financeAccounts!: Table<LocalFinanceAccount, string>;
   costCenters!: Table<LocalCostCenter, string>;
   financeEntries!: Table<LocalFinanceEntry, string>;
+  carcassYields!: Table<LocalCarcassYield, string>;
   notes!: Table<LocalNote, string>;
   outbox!: Table<OutboxItem, number>;
   meta!: Table<MetaRow, string>;
@@ -375,6 +383,28 @@ export class AgroDB extends Dexie {
       financeAccounts: "id, name",
       costCenters: "id, name, farm_id",
       financeEntries: "id, kind, status, due_date, farm_id",
+    });
+    this.version(9).stores({
+      farms: "id, name",
+      fields: "id, farm_id",
+      pastures: "id, farm_id",
+      notes: "id, farm_id, observed_at, sync_state",
+      outbox: "++seq, client_mutation_id, status",
+      meta: "key",
+      lots: "id, farm_id, name",
+      animals: "id, farm_id, lot_id, tag",
+      weighings: "id, animal_id, measured_at",
+      items: "id, name",
+      warehouses: "id, farm_id, name",
+      stockMovements: "id, item_id, warehouse_id, occurred_at",
+      operations: "id, field_id, farm_id, started_at",
+      healthEvents: "id, animal_id, farm_id, applied_at",
+      reproductionEvents: "id, animal_id, farm_id, occurred_at",
+      harvests: "id, field_id, farm_id, harvested_at",
+      financeAccounts: "id, name",
+      costCenters: "id, name, farm_id",
+      financeEntries: "id, kind, status, due_date, farm_id",
+      carcassYields: "category",
     });
   }
 }

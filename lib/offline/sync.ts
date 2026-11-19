@@ -57,6 +57,7 @@ type BootstrapPayload = {
   finance_accounts?: Row[];
   cost_centers?: Row[];
   finance_entries?: Row[];
+  carcass_yields?: Row[];
 };
 
 type Row = Record<string, unknown>;
@@ -1135,6 +1136,43 @@ export async function settleFinanceEntry(input: {
   void syncNow();
 }
 
+export async function recordCarcassYield(input: {
+  category: AnimalCategory;
+  yieldPercent: number;
+}): Promise<void> {
+  const db = getOfflineDb();
+  const existing = await db.carcassYields.get(input.category);
+  const id = existing?.id ?? uuidv7();
+  const yieldPercent = Math.round(input.yieldPercent * 100) / 100;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "carcass_yield",
+    op: "insert",
+    payload: {
+      id,
+      category: input.category,
+      yield_percent: yieldPercent,
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.carcassYields, db.outbox, async () => {
+    await db.carcassYields.put({
+      id,
+      category: input.category,
+      yield_percent: yieldPercent,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+}
+
 async function flushPush(db: AgroDB): Promise<void> {
   const all = await db.outbox.toArray();
   const batch = all
@@ -1549,6 +1587,19 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
           });
         }
         break;
+      case "carcass_yield": {
+        const category = asCategory(row?.category);
+        if (deleted) {
+          await db.carcassYields.delete(category);
+        } else {
+          await db.carcassYields.put({
+            id: change.id,
+            category,
+            yield_percent: Number(row?.yield_percent ?? 0),
+          });
+        }
+        break;
+      }
       default:
         break;
     }
@@ -1617,6 +1668,7 @@ async function bootstrapLocalData(): Promise<boolean> {
   add("finance_account", payload.finance_accounts);
   add("cost_center", payload.cost_centers);
   add("finance_entry", payload.finance_entries);
+  add("carcass_yield", payload.carcass_yields);
 
   await applyChanges(db, changes);
 
@@ -1733,6 +1785,7 @@ export async function clearOfflineData(): Promise<void> {
       db.financeAccounts.clear(),
       db.costCenters.clear(),
       db.financeEntries.clear(),
+      db.carcassYields.clear(),
       db.notes.clear(),
       db.outbox.clear(),
       db.meta.clear(),
@@ -1761,6 +1814,7 @@ export async function resetLocalData(): Promise<SyncSnapshot> {
     db.financeAccounts.clear(),
     db.costCenters.clear(),
     db.financeEntries.clear(),
+    db.carcassYields.clear(),
     db.notes.clear(),
   ]);
   await db.meta.put({ key: "lastSeq", value: "0" });

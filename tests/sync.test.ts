@@ -1067,6 +1067,88 @@ test("centro de custo respeita escopo de fazenda e vínculo de talhão", async (
   assert.equal((row.row as Record<string, unknown>).field_id, fieldId);
 });
 
+test("push salva rendimento de carcaça e respeita papel", async () => {
+  const first = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000008101",
+      entity: "carcass_yield",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000008102",
+        category: "cow",
+        yield_percent: 52.5,
+      },
+    },
+  ]);
+  assert.equal(first[0].status, "applied");
+
+  const update = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000008103",
+      entity: "carcass_yield",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000008104",
+        category: "cow",
+        yield_percent: 54,
+      },
+    },
+  ]);
+  assert.equal(update[0].status, "applied");
+
+  const invalid = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000008105",
+      entity: "carcass_yield",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000008106",
+        category: "cow",
+        yield_percent: 0,
+      },
+    },
+  ]);
+  assert.equal(invalid[0].status, "rejected");
+  assert.equal(invalid[0].code, "VALIDATION_ERROR");
+
+  const denied = await pushMutations(U3, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000008107",
+      entity: "carcass_yield",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000008108",
+        category: "cow",
+        yield_percent: 50,
+      },
+    },
+  ]);
+  assert.equal(denied[0].status, "rejected");
+  assert.equal(denied[0].code, "FORBIDDEN");
+
+  const page = await pullChanges(U1, O1, 0, null, 800);
+  const latest = [...page.changes]
+    .reverse()
+    .find(
+      (change) =>
+        change.table === "carcass_yield" &&
+        (change.row as Record<string, unknown> | null)?.category === "cow",
+    );
+  assert.ok(latest);
+  assert.equal(
+    Number((latest.row as Record<string, unknown>).yield_percent),
+    54,
+  );
+
+  const pkg = await bootstrapPackage(U1, O1);
+  assert.ok(
+    pkg.carcass_yields.some(
+      (row) =>
+        row.category === "cow" && Number(row.yield_percent) === 54,
+    ),
+  );
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

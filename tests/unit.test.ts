@@ -5,6 +5,7 @@ import { healthReleaseDate, healthWithdrawalStatus } from "../lib/health";
 import {
   farmCosts,
   fieldCosts,
+  lotCosts,
   unallocatedCostCents,
 } from "../lib/costs";
 import {
@@ -19,12 +20,15 @@ import {
   summarizeFinance,
 } from "../lib/finance";
 import type {
+  LocalAnimal,
+  LocalCarcassYield,
   LocalCostCenter,
   LocalFarm,
   LocalField,
   LocalFinanceAccount,
   LocalFinanceEntry,
   LocalLot,
+  LocalWeighing,
 } from "../lib/offline/db";
 import { productivityScHa, toSacas } from "../lib/harvest";
 import {
@@ -509,4 +513,145 @@ test("custos: rateia por talhão e separa estrutura e lote", () => {
   assert.equal(byFarm[0].complete, true);
 
   assert.equal(unallocatedCostCents(entries, centers), 3000);
+});
+
+test("custos: converte peso vivo em arrobas e custo por arroba", () => {
+  const farms: LocalFarm[] = [
+    {
+      id: "farm1",
+      name: "Fazenda 1",
+      city: null,
+      state: null,
+      total_area_ha: null,
+    },
+  ];
+  const lots: LocalLot[] = [
+    { id: "lot1", farm_id: "farm1", name: "Engorda" },
+    { id: "lot2", farm_id: "farm1", name: "Recria" },
+  ];
+  const animals: LocalAnimal[] = [
+    {
+      id: "a1",
+      farm_id: "farm1",
+      lot_id: "lot1",
+      tag: "A1",
+      sex: "female",
+      category: "cow",
+      birth_date: null,
+      status: "active",
+      row_version: 1,
+    },
+    {
+      id: "a2",
+      farm_id: "farm1",
+      lot_id: "lot1",
+      tag: "A2",
+      sex: "female",
+      category: "heifer",
+      birth_date: null,
+      status: "active",
+      row_version: 1,
+    },
+    {
+      id: "a3",
+      farm_id: "farm1",
+      lot_id: "lot2",
+      tag: "A3",
+      sex: "male",
+      category: "steer",
+      birth_date: null,
+      status: "active",
+      row_version: 1,
+    },
+  ];
+  const weighings: LocalWeighing[] = [
+    {
+      id: "w1",
+      farm_id: "farm1",
+      animal_id: "a1",
+      weight_kg: "500",
+      measured_at: "2026-11-01T12:00:00.000Z",
+    },
+    {
+      id: "w2",
+      farm_id: "farm1",
+      animal_id: "a1",
+      weight_kg: "480",
+      measured_at: "2026-10-01T12:00:00.000Z",
+    },
+    {
+      id: "w3",
+      farm_id: "farm1",
+      animal_id: "a2",
+      weight_kg: "300",
+      measured_at: "2026-11-01T12:00:00.000Z",
+    },
+  ];
+  const yields: LocalCarcassYield[] = [
+    { id: "y1", category: "cow", yield_percent: 52 },
+    { id: "y2", category: "heifer", yield_percent: 50 },
+    { id: "y3", category: "steer", yield_percent: 50 },
+  ];
+  const centers: LocalCostCenter[] = [
+    {
+      id: "cLot1",
+      name: "Engorda",
+      farm_id: "farm1",
+      field_id: null,
+      lot_id: "lot1",
+      kind: "lot",
+    },
+    {
+      id: "cLot2",
+      name: "Recria",
+      farm_id: "farm1",
+      field_id: null,
+      lot_id: "lot2",
+      kind: "lot",
+    },
+  ];
+  const base: LocalFinanceEntry = {
+    id: "base",
+    farm_id: "farm1",
+    cost_center_id: null,
+    account_id: null,
+    kind: "payable",
+    status: "open",
+    description: "Conta",
+    amount_cents: 0,
+    due_date: "2026-11-30",
+    paid_at: null,
+    category: null,
+    notes: null,
+  };
+  const entries: LocalFinanceEntry[] = [
+    { ...base, id: "e1", cost_center_id: "cLot1", amount_cents: 15000 },
+    { ...base, id: "e2", cost_center_id: "cLot2", amount_cents: 8000 },
+  ];
+
+  const result = lotCosts({
+    farms,
+    lots,
+    animals,
+    weighings,
+    centers,
+    entries,
+    yields,
+  });
+  const lot1 = result.find((lot) => lot.lotId === "lot1");
+  const lot2 = result.find((lot) => lot.lotId === "lot2");
+  assert.ok(lot1);
+  assert.ok(lot2);
+
+  assert.equal(lot1.headCount, 2);
+  assert.equal(lot1.liveWeightKg, 800);
+  assert.equal(lot1.arrobas, 27.33);
+  assert.equal(lot1.costCents, 15000);
+  assert.equal(lot1.costPerArrobaCents, 549);
+  assert.equal(lot1.complete, true);
+
+  assert.equal(lot2.headCount, 1);
+  assert.equal(lot2.missingWeighings, 1);
+  assert.equal(lot2.costPerArrobaCents, null);
+  assert.equal(lot2.complete, false);
 });

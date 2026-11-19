@@ -23,6 +23,7 @@ Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qu
 | — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | ✅ |
 | — | `adr/` | Decisões arquiteturais registradas | ✅ |
 | — | `db/0001_r0.sql` | Migration canônica do R0 (schema + RLS + auditoria) | ✅ |
+| — | `db/0010_carcass_yield.sql` | Rendimento de carcaça por categoria (R3) | ✅ |
 | — | `db/0009_cost_allocation.sql` | Talhão/lote no centro de custo e escopo de fazenda (R3) | ✅ |
 | — | `db/0008_finance_change_feed.sql` | Change feed de contas e centros de custo (R3) | ✅ |
 | — | `db/0007_finance.sql` | Financeiro: contas, centros de custo e títulos (R3) | ✅ |
