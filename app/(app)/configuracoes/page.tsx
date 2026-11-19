@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { OrgForm } from "@/components/settings/org-form";
 import { ProfileForm } from "@/components/settings/profile-form";
 import { PageHeader } from "@/components/page-header";
@@ -12,6 +13,7 @@ import {
 } from "@/components/ui/card";
 import { requireSession } from "@/lib/auth";
 import { formatDate, formatPhone } from "@/lib/format";
+import { planStatusLabel } from "@/lib/plans";
 import { ROLE_LABELS, canManageOrg } from "@/lib/rbac";
 
 const PLAN_NAMES: Record<string, string> = {
@@ -87,22 +89,22 @@ export default async function SettingsPage() {
           <CardHeader>
             <CardTitle>Plano</CardTitle>
             <CardDescription>
-              O plano comercial entra no R5; durante o R0 tudo roda em avaliação.
+              Assinatura, uso e faturas ficam em Plano e cobrança.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
             <dl className="space-y-3 text-sm">
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-muted">Plano</dt>
                 <dd>
-                  <Badge tone="accent">
+                  <Badge tone={org.status === "trial" ? "accent" : "brand"}>
                     {PLAN_NAMES[org.planCode] ?? org.planCode}
                   </Badge>
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-muted">Situação</dt>
-                <dd>{org.status === "trial" ? "Em avaliação" : org.status}</dd>
+                <dd>{planStatusLabel(org.status)}</dd>
               </div>
               <div className="flex justify-between gap-3">
                 <dt className="text-muted">Avaliação até</dt>
@@ -113,6 +115,12 @@ export default async function SettingsPage() {
                 <dd>{formatDate(org.createdAt)}</dd>
               </div>
             </dl>
+            <Link
+              href="/plano"
+              className="text-sm font-medium text-brand-700 hover:text-brand-800"
+            >
+              Ver plano, uso e faturas
+            </Link>
           </CardContent>
         </Card>
 

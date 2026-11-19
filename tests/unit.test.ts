@@ -25,6 +25,12 @@ import {
   reportScheduleDue,
 } from "../lib/report-schedule";
 import {
+  parsePlanLimits,
+  planModulesLabel,
+  planStatusLabel,
+  usagePercent,
+} from "../lib/plans";
+import {
   marginByActivity,
   marginByLot,
   marginBySeason,
@@ -1339,4 +1345,35 @@ test("relatórios agendados: avança semanal/mensal e detecta vencimento", () =>
     due.map((schedule) => schedule.id),
     ["r3", "r1"],
   );
+});
+
+test("planos: limites, uso e rótulos", () => {
+  const limits = parsePlanLimits({
+    farms: 3,
+    users: 15,
+    animals: 10000,
+    modules: ["core", "finance", 42],
+  });
+  assert.equal(limits.farms, 3);
+  assert.equal(limits.users, 15);
+  assert.equal(limits.animals, 10000);
+  assert.deepEqual(limits.modules, ["core", "finance"]);
+
+  assert.deepEqual(parsePlanLimits(null), {});
+  assert.deepEqual(parsePlanLimits({ farms: -1, users: "x" }), {
+    farms: undefined,
+    users: undefined,
+    animals: undefined,
+    modules: undefined,
+  });
+
+  assert.equal(usagePercent(1, 3), 33);
+  assert.equal(usagePercent(5, 3), 100);
+  assert.equal(usagePercent(0, 0), null);
+  assert.equal(usagePercent(4, undefined), null);
+
+  assert.equal(planStatusLabel("active"), "Ativa");
+  assert.equal(planStatusLabel("x"), "x");
+  assert.equal(planModulesLabel(["core", "finance"]), "Núcleo · Financeiro");
+  assert.equal(planModulesLabel([]), "—");
 });

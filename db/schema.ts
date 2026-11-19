@@ -826,6 +826,28 @@ export const reportSchedule = pgTable("report_schedule", {
     .defaultNow(),
 });
 
+export const billingInvoice = pgTable("billing_invoice", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  planCode: text("plan_code").notNull(),
+  amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+  currency: char("currency", { length: 3 }).notNull().default("BRL"),
+  periodStart: date("period_start").notNull(),
+  periodEnd: date("period_end").notNull(),
+  dueDate: date("due_date").notNull(),
+  status: text("status").notNull().default("open"),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  method: text("method").notNull().default("manual"),
+  notes: text("notes"),
+  createdBy: uuid("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export const financeEntry = pgTable("finance_entry", {
   id: uuid("id").primaryKey(),
   orgId: uuid("org_id").notNull(),
