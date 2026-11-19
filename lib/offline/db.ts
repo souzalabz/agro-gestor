@@ -175,6 +175,19 @@ export type LocalCarcassYield = {
   yield_percent: number;
 };
 
+export type BankTransactionStatus = "pending" | "matched" | "ignored";
+
+export type LocalBankTransaction = {
+  id: string;
+  account_id: string;
+  posted_at: string;
+  amount_cents: number;
+  memo: string | null;
+  fitid: string;
+  status: BankTransactionStatus;
+  finance_entry_id: string | null;
+};
+
 export type LocalReproEvent = {
   id: string;
   farm_id: string;
@@ -218,7 +231,10 @@ export type OutboxEntity =
   | "cost_center"
   | "finance_entry"
   | "finance_settle"
-  | "carcass_yield";
+  | "carcass_yield"
+  | "bank_transaction"
+  | "bank_match"
+  | "bank_ignore";
 
 export type OutboxItem = {
   seq?: number;
@@ -258,6 +274,7 @@ export class AgroDB extends Dexie {
   costCenters!: Table<LocalCostCenter, string>;
   financeEntries!: Table<LocalFinanceEntry, string>;
   carcassYields!: Table<LocalCarcassYield, string>;
+  bankTransactions!: Table<LocalBankTransaction, string>;
   notes!: Table<LocalNote, string>;
   outbox!: Table<OutboxItem, number>;
   meta!: Table<MetaRow, string>;
@@ -405,6 +422,29 @@ export class AgroDB extends Dexie {
       costCenters: "id, name, farm_id",
       financeEntries: "id, kind, status, due_date, farm_id",
       carcassYields: "category",
+    });
+    this.version(10).stores({
+      farms: "id, name",
+      fields: "id, farm_id",
+      pastures: "id, farm_id",
+      notes: "id, farm_id, observed_at, sync_state",
+      outbox: "++seq, client_mutation_id, status",
+      meta: "key",
+      lots: "id, farm_id, name",
+      animals: "id, farm_id, lot_id, tag",
+      weighings: "id, animal_id, measured_at",
+      items: "id, name",
+      warehouses: "id, farm_id, name",
+      stockMovements: "id, item_id, warehouse_id, occurred_at",
+      operations: "id, field_id, farm_id, started_at",
+      healthEvents: "id, animal_id, farm_id, applied_at",
+      reproductionEvents: "id, animal_id, farm_id, occurred_at",
+      harvests: "id, field_id, farm_id, harvested_at",
+      financeAccounts: "id, name",
+      costCenters: "id, name, farm_id",
+      financeEntries: "id, kind, status, due_date, farm_id",
+      carcassYields: "category",
+      bankTransactions: "id, account_id, status, posted_at",
     });
   }
 }

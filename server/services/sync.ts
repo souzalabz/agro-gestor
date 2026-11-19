@@ -15,6 +15,7 @@ import { asUser, getDb, type Db } from "@/db/pg";
 import { ServiceError } from "@/lib/form";
 import {
   animal,
+  bankTransaction,
   carcassYield,
   changeLog,
   costCenter,
@@ -262,6 +263,27 @@ const carcassYieldPayloadSchema = z.object({
   yield_percent: z.coerce.number().positive().max(100),
 });
 
+const bankTransactionPayloadSchema = z.object({
+  id: z.string().uuid(),
+  account_id: z.string().uuid(),
+  posted_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida."),
+  amount_cents: z.coerce
+    .number()
+    .int()
+    .refine((value) => value !== 0, "Valor não pode ser zero."),
+  memo: z.string().max(300).nullish(),
+  fitid: z.string().trim().min(1).max(200),
+});
+
+const bankMatchPayloadSchema = z.object({
+  transaction_id: z.string().uuid(),
+  entry_id: z.string().uuid(),
+});
+
+const bankIgnorePayloadSchema = z.object({
+  transaction_id: z.string().uuid(),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
   entity: z.enum([
@@ -286,6 +308,9 @@ export const mutationSchema = z.object({
     "finance_entry",
     "finance_settle",
     "carcass_yield",
+    "bank_transaction",
+    "bank_match",
+    "bank_ignore",
   ]),
   op: z.literal("insert"),
   payload: z.unknown(),
@@ -331,6 +356,7 @@ export type BootstrapPackage = {
   cost_centers: Row[];
   finance_entries: Row[];
   carcass_yields: Row[];
+  bank_transactions: Row[];
 };
 
 /**
@@ -446,6 +472,7 @@ export async function bootstrapPackage(
       costCenters,
       financeEntries,
       carcassYields,
+      bankTransactions,
     ] = await Promise.all([
       rowsOf(
         db,
@@ -493,6 +520,13 @@ export async function bootstrapPackage(
             where org_id = ${orgId}
             order by category`,
       ),
+      rowsOf(
+        db,
+        sql`select * from bank_transaction
+            where org_id = ${orgId}
+            order by posted_at desc
+            limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
+      ),
     ]);
 
     const complete =
@@ -503,7 +537,8 @@ export async function bootstrapPackage(
       healthEvents.length <= BOOTSTRAP_EVENT_LIMIT &&
       reproductionEvents.length <= BOOTSTRAP_EVENT_LIMIT &&
       harvests.length <= BOOTSTRAP_EVENT_LIMIT &&
-      financeEntries.length <= BOOTSTRAP_EVENT_LIMIT;
+      financeEntries.length <= BOOTSTRAP_EVENT_LIMIT &&
+      bankTransactions.length <= BOOTSTRAP_EVENT_LIMIT;
 
     if (weighings.length > BOOTSTRAP_EVENT_LIMIT) {
       weighings.length = BOOTSTRAP_EVENT_LIMIT;
@@ -529,6 +564,9 @@ export async function bootstrapPackage(
     if (financeEntries.length > BOOTSTRAP_EVENT_LIMIT) {
       financeEntries.length = BOOTSTRAP_EVENT_LIMIT;
     }
+    if (bankTransactions.length > BOOTSTRAP_EVENT_LIMIT) {
+      bankTransactions.length = BOOTSTRAP_EVENT_LIMIT;
+    }
 
     return {
       last_seq: lastSeq,
@@ -551,6 +589,7 @@ export async function bootstrapPackage(
       cost_centers: costCenters,
       finance_entries: financeEntries,
       carcass_yields: carcassYields,
+      bank_transactions: bankTransactions,
     };
   });
 }
@@ -1980,6 +2019,223 @@ async function upsertCarcassYield(
   };
 }
 
+async function insertBankTransaction(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = bankTransactionPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(bankTransaction)
+      .values({
+        id: payload.id,
+        orgId,
+        accountId: payload.account_id,
+        postedAt: payload.posted_at,
+        amountCents: payload.amount_cents,
+        memo: payload.memo ?? null,
+        fitid: payload.fitid,
+      })
+      .onConflictDoNothing({
+        target: [
+          bankTransaction.orgId,
+          bankTransaction.accountId,
+          bankTransaction.fitid,
+        ],
+      })
+      .returning({ id: bankTransaction.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function matchBankTransaction(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = bankMatchPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const remembered = await readRemembered(orgId, mutation.client_mutation_id);
+  if (remembered) return remembered;
+
+  const result = await asUser(userId, async (db) => {
+    const transactionRows = await rowsOf(
+      db,
+      sql`select id, account_id, posted_at, amount_cents, status, finance_entry_id
+          from bank_transaction
+          where id = ${payload.transaction_id} and org_id = ${orgId}
+          for update`,
+    );
+    const transaction = transactionRows[0];
+    if (!transaction) {
+      return rejected(mutation.client_mutation_id, "NOT_FOUND");
+    }
+
+    const entryRows = await rowsOf(
+      db,
+      sql`select id, kind, amount_cents, status
+          from finance_entry
+          where id = ${payload.entry_id} and org_id = ${orgId}
+          for update`,
+    );
+    const entry = entryRows[0];
+    if (!entry) {
+      return rejected(mutation.client_mutation_id, "NOT_FOUND");
+    }
+
+    if (
+      transaction.status === "matched" &&
+      transaction.finance_entry_id === payload.entry_id
+    ) {
+      return {
+        client_mutation_id: mutation.client_mutation_id,
+        status: "applied" as const,
+        id: payload.transaction_id,
+      };
+    }
+
+    if (transaction.status !== "pending") {
+      return rejected(mutation.client_mutation_id, "CONFLICT");
+    }
+
+    const amount = Number(entry.amount_cents);
+    const transactionAmount = Number(transaction.amount_cents);
+    const expectedKind =
+      transactionAmount > 0 ? "receivable" : "payable";
+
+    if (
+      entry.kind !== expectedKind ||
+      amount !== Math.abs(transactionAmount) ||
+      entry.status !== "open"
+    ) {
+      return rejected(mutation.client_mutation_id, "CONFLICT");
+    }
+
+    const postedAt = String(transaction.posted_at).slice(0, 10);
+    const paidAt = new Date(`${postedAt}T12:00:00`);
+
+    await db
+      .update(financeEntry)
+      .set({
+        status: "paid",
+        paidAt,
+        accountId: String(transaction.account_id),
+      })
+      .where(
+        and(
+          eq(financeEntry.id, payload.entry_id),
+          eq(financeEntry.orgId, orgId),
+        ),
+      );
+
+    await db
+      .update(bankTransaction)
+      .set({
+        status: "matched",
+        financeEntryId: payload.entry_id,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(bankTransaction.id, payload.transaction_id),
+          eq(bankTransaction.orgId, orgId),
+        ),
+      );
+
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "applied" as const,
+      id: payload.transaction_id,
+    };
+  });
+
+  if (result.status === "applied") {
+    await rememberMutation(orgId, mutation, 200, result);
+  }
+  return result;
+}
+
+async function ignoreBankTransaction(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = bankIgnorePayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const remembered = await readRemembered(orgId, mutation.client_mutation_id);
+  if (remembered) return remembered;
+
+  const result = await asUser(userId, async (db) => {
+    const rows = await rowsOf(
+      db,
+      sql`select id, status from bank_transaction
+          where id = ${payload.transaction_id} and org_id = ${orgId}
+          for update`,
+    );
+    const transaction = rows[0];
+    if (!transaction) {
+      return rejected(mutation.client_mutation_id, "NOT_FOUND");
+    }
+    if (transaction.status === "matched") {
+      return rejected(mutation.client_mutation_id, "CONFLICT");
+    }
+    if (transaction.status === "ignored") {
+      return {
+        client_mutation_id: mutation.client_mutation_id,
+        status: "applied" as const,
+        id: payload.transaction_id,
+      };
+    }
+
+    await db
+      .update(bankTransaction)
+      .set({ status: "ignored", updatedAt: new Date() })
+      .where(
+        and(
+          eq(bankTransaction.id, payload.transaction_id),
+          eq(bankTransaction.orgId, orgId),
+        ),
+      );
+
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "applied" as const,
+      id: payload.transaction_id,
+    };
+  });
+
+  if (result.status === "applied") {
+    await rememberMutation(orgId, mutation, 200, result);
+  }
+  return result;
+}
+
 async function dispatchMutation(
   userId: string,
   orgId: string,
@@ -2029,6 +2285,12 @@ async function dispatchMutation(
       return settleFinanceEntry(userId, orgId, mutation);
     case "carcass_yield":
       return upsertCarcassYield(userId, orgId, mutation);
+    case "bank_transaction":
+      return insertBankTransaction(userId, orgId, mutation);
+    case "bank_match":
+      return matchBankTransaction(userId, orgId, mutation);
+    case "bank_ignore":
+      return ignoreBankTransaction(userId, orgId, mutation);
   }
 }
 

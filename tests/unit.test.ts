@@ -19,6 +19,11 @@ import {
   projectedBalance,
   summarizeFinance,
 } from "../lib/finance";
+import {
+  parseOfx,
+  parseOfxAmount,
+  parseOfxDate,
+} from "../lib/ofx";
 import type {
   LocalAnimal,
   LocalCarcassYield,
@@ -654,4 +659,56 @@ test("custos: converte peso vivo em arrobas e custo por arroba", () => {
   assert.equal(lot2.missingWeighings, 1);
   assert.equal(lot2.costPerArrobaCents, null);
   assert.equal(lot2.complete, false);
+});
+
+test("OFX: lê SGML e XML, datas e valores", () => {
+  const sgml = `
+    <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+    <STMTTRN>
+      <TRNTYPE>DEBIT
+      <DTPOSTED>20261101120000[-3:BRT]
+      <TRNAMT>-1500.00
+      <FITID>ABC123
+      <MEMO>Adubo &amp; corretivo
+    </STMTTRN>
+    <STMTTRN>
+      <TRNTYPE>CREDIT
+      <DTPOSTED>20261110120000[-3:BRT]
+      <TRNAMT>2000.00
+      <FITID>ABC124
+      <MEMO>Venda de bezerros
+    </STMTTRN>
+    <STMTTRN>
+      <TRNTYPE>DEBIT
+      <DTPOSTED>data-invalida
+      <TRNAMT>-10.00
+      <FITID>IGNORAR
+    </STMTTRN>
+  `;
+
+  const parsed = parseOfx(sgml);
+  assert.equal(parsed.transactions.length, 2);
+  assert.equal(parsed.skipped, 1);
+  assert.equal(parsed.transactions[0].postedAt, "2026-11-01");
+  assert.equal(parsed.transactions[0].amountCents, -150000);
+  assert.equal(parsed.transactions[0].memo, "Adubo & corretivo");
+  assert.equal(parsed.transactions[1].amountCents, 200000);
+
+  const xml = `
+    <STMTTRN>
+      <DTPOSTED>20261110</DTPOSTED>
+      <TRNAMT>1.234,56</TRNAMT>
+      <FITID>X1</FITID>
+      <NAME>Venda &lt;direta&gt;</NAME>
+    </STMTTRN>
+  `;
+  const xmlParsed = parseOfx(xml);
+  assert.equal(xmlParsed.transactions.length, 1);
+  assert.equal(xmlParsed.transactions[0].amountCents, 123456);
+  assert.equal(xmlParsed.transactions[0].memo, "Venda <direta>");
+
+  assert.equal(parseOfxDate("20261301"), null);
+  assert.equal(parseOfxDate("20260230"), null);
+  assert.equal(parseOfxAmount("abc"), null);
+  assert.equal(parseOfxAmount("0"), null);
 });

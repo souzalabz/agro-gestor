@@ -1149,6 +1149,141 @@ test("push salva rendimento de carcaça e respeita papel", async () => {
   );
 });
 
+test("importa extrato OFX e concilia título em aberto", async () => {
+  const accountId = "00000000-0000-4000-8000-000000007001";
+  const entryId = "00000000-0000-4000-8000-000000008201";
+  const transactionId = "00000000-0000-4000-8000-000000008202";
+
+  const created = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000008203",
+      entity: "finance_entry",
+      op: "insert",
+      payload: {
+        id: entryId,
+        farm_id: F1,
+        kind: "receivable",
+        description: "Venda de bezerros",
+        amount_cents: 200000,
+        due_date: "2026-12-01",
+      },
+    },
+  ]);
+  assert.equal(created[0].status, "applied");
+
+  const importMutation: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000008204",
+    entity: "bank_transaction",
+    op: "insert",
+    payload: {
+      id: transactionId,
+      account_id: accountId,
+      posted_at: "2026-12-05",
+      amount_cents: 200000,
+      memo: "Venda de bezerros",
+      fitid: "OFX-1",
+    },
+  };
+
+  const imported = await pushMutations(U1, O1, [importMutation]);
+  assert.equal(imported[0].status, "applied");
+
+  const retry = await pushMutations(U1, O1, [importMutation]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const matchMutation: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000008205",
+    entity: "bank_match",
+    op: "insert",
+    payload: {
+      transaction_id: transactionId,
+      entry_id: entryId,
+    },
+  };
+
+  const matched = await pushMutations(U1, O1, [matchMutation]);
+  assert.equal(matched[0].status, "applied");
+
+  const matchRetry = await pushMutations(U1, O1, [matchMutation]);
+  assert.equal(matchRetry[0].status, "duplicate");
+
+  const ignoredTransactionId = "00000000-0000-4000-8000-000000008206";
+  const ignored = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000008207",
+      entity: "bank_transaction",
+      op: "insert",
+      payload: {
+        id: ignoredTransactionId,
+        account_id: accountId,
+        posted_at: "2026-12-06",
+        amount_cents: -500,
+        fitid: "OFX-2",
+      },
+    },
+  ]);
+  assert.equal(ignored[0].status, "applied");
+
+  const ignore = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000008208",
+      entity: "bank_ignore",
+      op: "insert",
+      payload: { transaction_id: ignoredTransactionId },
+    },
+  ]);
+  assert.equal(ignore[0].status, "applied");
+
+  const denied = await pushMutations(U3, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000008209",
+      entity: "bank_transaction",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000008210",
+        account_id: accountId,
+        posted_at: "2026-12-07",
+        amount_cents: 100,
+        fitid: "OFX-PROIBIDO",
+      },
+    },
+  ]);
+  assert.equal(denied[0].status, "rejected");
+  assert.equal(denied[0].code, "FORBIDDEN");
+
+  const page = await pullChanges(U1, O1, 0, null, 1500);
+  const transactionRow = [...page.changes]
+    .reverse()
+    .find(
+      (change) =>
+        change.table === "bank_transaction" && change.id === transactionId,
+    );
+  assert.ok(transactionRow);
+  assert.equal(
+    (transactionRow.row as Record<string, unknown>).status,
+    "matched",
+  );
+  assert.equal(
+    (transactionRow.row as Record<string, unknown>).finance_entry_id,
+    entryId,
+  );
+
+  const entryRow = [...page.changes]
+    .reverse()
+    .find(
+      (change) => change.table === "finance_entry" && change.id === entryId,
+    );
+  assert.ok(entryRow);
+  assert.equal((entryRow.row as Record<string, unknown>).status, "paid");
+
+  const pkg = await bootstrapPackage(U1, O1);
+  assert.ok(
+    pkg.bank_transactions.some(
+      (row) => row.id === transactionId && row.status === "matched",
+    ),
+  );
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

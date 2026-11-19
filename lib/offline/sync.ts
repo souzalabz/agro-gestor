@@ -1173,6 +1173,146 @@ export async function recordCarcassYield(input: {
   void syncNow();
 }
 
+export type BankImportItem = {
+  fitid: string;
+  postedAt: string;
+  amountCents: number;
+  memo?: string | null;
+};
+
+export async function recordBankTransactions(input: {
+  accountId: string;
+  transactions: BankImportItem[];
+}): Promise<{ imported: number; skipped: number }> {
+  const db = getOfflineDb();
+  const existing = await db.bankTransactions
+    .where("account_id")
+    .equals(input.accountId)
+    .toArray();
+  const seen = new Set(existing.map((transaction) => transaction.fitid));
+  let imported = 0;
+  let skipped = 0;
+
+  await db.transaction("rw", db.bankTransactions, db.outbox, async () => {
+    for (const transaction of input.transactions) {
+      if (seen.has(transaction.fitid)) {
+        skipped += 1;
+        continue;
+      }
+
+      const id = uuidv7();
+      const memo = transaction.memo?.trim() ? transaction.memo.trim() : null;
+
+      await db.bankTransactions.put({
+        id,
+        account_id: input.accountId,
+        posted_at: transaction.postedAt,
+        amount_cents: transaction.amountCents,
+        memo,
+        fitid: transaction.fitid,
+        status: "pending",
+        finance_entry_id: null,
+      });
+
+      await db.outbox.add({
+        id: uuidv7(),
+        entity: "bank_transaction",
+        op: "insert",
+        payload: {
+          id,
+          account_id: input.accountId,
+          posted_at: transaction.postedAt,
+          amount_cents: transaction.amountCents,
+          fitid: transaction.fitid,
+          ...(memo ? { memo } : {}),
+        },
+        client_mutation_id: uuidv7(),
+        status: "pending",
+        attempts: 0,
+        last_error: null,
+        created_at: Date.now(),
+      });
+
+      seen.add(transaction.fitid);
+      imported += 1;
+    }
+  });
+
+  if (imported > 0) void syncNow();
+  return { imported, skipped };
+}
+
+export async function matchBankTransaction(input: {
+  transactionId: string;
+  entryId: string;
+}): Promise<void> {
+  const db = getOfflineDb();
+  const transaction = await db.bankTransactions.get(input.transactionId);
+  if (!transaction) return;
+
+  const paidAt = new Date(`${transaction.posted_at}T12:00:00`).toISOString();
+
+  await db.transaction("rw", db.bankTransactions, db.financeEntries, db.outbox, async () => {
+    await db.bankTransactions.put({
+      ...transaction,
+      status: "matched",
+      finance_entry_id: input.entryId,
+    });
+
+    const entry = await db.financeEntries.get(input.entryId);
+    if (entry) {
+      await db.financeEntries.put({
+        ...entry,
+        status: "paid",
+        paid_at: paidAt,
+        account_id: transaction.account_id,
+      });
+    }
+
+    await db.outbox.add({
+      id: uuidv7(),
+      entity: "bank_match",
+      op: "insert",
+      payload: {
+        transaction_id: input.transactionId,
+        entry_id: input.entryId,
+      },
+      client_mutation_id: uuidv7(),
+      status: "pending",
+      attempts: 0,
+      last_error: null,
+      created_at: Date.now(),
+    });
+  });
+
+  void syncNow();
+}
+
+export async function ignoreBankTransaction(
+  transactionId: string,
+): Promise<void> {
+  const db = getOfflineDb();
+  const transaction = await db.bankTransactions.get(transactionId);
+  if (!transaction) return;
+
+  await db.transaction("rw", db.bankTransactions, db.outbox, async () => {
+    await db.bankTransactions.put({ ...transaction, status: "ignored" });
+    await db.outbox.add({
+      id: uuidv7(),
+      entity: "bank_ignore",
+      op: "insert",
+      payload: { transaction_id: transactionId },
+      client_mutation_id: uuidv7(),
+      status: "pending",
+      attempts: 0,
+      last_error: null,
+      created_at: Date.now(),
+    });
+  });
+
+  void syncNow();
+}
+
 async function flushPush(db: AgroDB): Promise<void> {
   const all = await db.outbox.toArray();
   const batch = all
@@ -1600,6 +1740,25 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
         }
         break;
       }
+      case "bank_transaction":
+        if (deleted) {
+          await db.bankTransactions.delete(change.id);
+        } else {
+          await db.bankTransactions.put({
+            id: change.id,
+            account_id: asText(row?.account_id),
+            posted_at: asText(row?.posted_at),
+            amount_cents: Number(row?.amount_cents ?? 0),
+            memo: asNullableText(row?.memo),
+            fitid: asText(row?.fitid),
+            status:
+              row?.status === "matched" || row?.status === "ignored"
+                ? row.status
+                : "pending",
+            finance_entry_id: asNullableText(row?.finance_entry_id),
+          });
+        }
+        break;
       default:
         break;
     }
@@ -1786,6 +1945,7 @@ export async function clearOfflineData(): Promise<void> {
       db.costCenters.clear(),
       db.financeEntries.clear(),
       db.carcassYields.clear(),
+      db.bankTransactions.clear(),
       db.notes.clear(),
       db.outbox.clear(),
       db.meta.clear(),
@@ -1815,6 +1975,7 @@ export async function resetLocalData(): Promise<SyncSnapshot> {
     db.costCenters.clear(),
     db.financeEntries.clear(),
     db.carcassYields.clear(),
+    db.bankTransactions.clear(),
     db.notes.clear(),
   ]);
   await db.meta.put({ key: "lastSeq", value: "0" });

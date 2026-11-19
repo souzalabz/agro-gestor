@@ -704,6 +704,30 @@ export const carcassYield = pgTable("carcass_yield", {
     .defaultNow(),
 });
 
+export const bankTransactionStatus = pgEnum("bank_transaction_status", [
+  "pending",
+  "matched",
+  "ignored",
+]);
+
+export const bankTransaction = pgTable("bank_transaction", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  accountId: uuid("account_id").notNull(),
+  postedAt: date("posted_at").notNull(),
+  amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+  memo: text("memo"),
+  fitid: text("fitid").notNull(),
+  status: bankTransactionStatus("status").notNull().default("pending"),
+  financeEntryId: uuid("finance_entry_id"),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export const financeEntry = pgTable("finance_entry", {
   id: uuid("id").primaryKey(),
   orgId: uuid("org_id").notNull(),

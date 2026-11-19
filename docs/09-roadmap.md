@@ -79,7 +79,7 @@ Saída: fechar uma safra e um lote com custo e resultado.
 
 ## 6. R3 — Financeiro
 
-> **Em andamento:** financeiro base entregue (`/financeiro`): contas a pagar/receber, contas de caixa/banco, centros de custo, resumo local, liquidação e fluxo de caixa realizado/projetado. Custo por hectare e **custo por arroba** entregues em `/custos`, com rateio por talhão/lote, rendimento de carcaça por categoria e origem do número. Falta OFX/conciliação.
+> **Em andamento:** financeiro base entregue (`/financeiro`): contas a pagar/receber, contas de caixa/banco, centros de custo, resumo local, liquidação, fluxo de caixa realizado/projetado e **conciliação OFX**. Custo por hectare e **custo por arroba** entregues em `/custos`, com rateio por talhão/lote, rendimento de carcaça por categoria e origem do número. Falta a margem por safra, lote e atividade.
 
 - Contas a pagar/receber, categorias, centros de custo, rateio.
 - Fluxo de caixa realizado e projetado, importação OFX.
