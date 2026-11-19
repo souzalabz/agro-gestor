@@ -29,6 +29,8 @@ import {
   item,
   lot,
   lotMembership,
+  machine,
+  machineLog,
   membership,
   reproductionEvent,
   stockMovement,
@@ -285,6 +287,34 @@ const bankIgnorePayloadSchema = z.object({
   transaction_id: z.string().uuid(),
 });
 
+const machinePayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  name: z.string().trim().min(1).max(120),
+  kind: z.enum(["tractor", "truck", "implement", "other"]).default("tractor"),
+  initial_hour_meter: z.coerce.number().min(0).max(1_000_000).optional(),
+  hour_meter: z.coerce.number().min(0).max(1_000_000).optional(),
+  service_interval_hours: z.coerce
+    .number()
+    .positive()
+    .max(100_000)
+    .nullish(),
+  notes: z.string().max(1000).nullish(),
+});
+
+const machineLogPayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  machine_id: z.string().uuid(),
+  kind: z.enum(["fuel", "maintenance", "service", "other"]).default("service"),
+  occurred_at: z.coerce.date().optional(),
+  hour_meter: z.coerce.number().min(0).max(1_000_000),
+  quantity: z.coerce.number().min(0).max(1_000_000).nullish(),
+  cost_cents: z.coerce.number().int().min(0).max(1_000_000_000_000).optional(),
+  description: z.string().max(300).nullish(),
+  notes: z.string().max(1000).nullish(),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
   entity: z.enum([
@@ -312,6 +342,8 @@ export const mutationSchema = z.object({
     "bank_transaction",
     "bank_match",
     "bank_ignore",
+    "machine",
+    "machine_log",
   ]),
   op: z.literal("insert"),
   payload: z.unknown(),
@@ -358,6 +390,8 @@ export type BootstrapPackage = {
   finance_entries: Row[];
   carcass_yields: Row[];
   bank_transactions: Row[];
+  machines: Row[];
+  machine_logs: Row[];
 };
 
 /**
@@ -474,6 +508,8 @@ export async function bootstrapPackage(
       financeEntries,
       carcassYields,
       bankTransactions,
+      machines,
+      machineLogs,
     ] = await Promise.all([
       rowsOf(
         db,
@@ -528,6 +564,19 @@ export async function bootstrapPackage(
             order by posted_at desc
             limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
       ),
+      rowsOf(
+        db,
+        sql`select * from machine
+            where org_id = ${orgId} and deleted_at is null
+            order by name`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from machine_log
+            where org_id = ${orgId}
+            order by occurred_at desc
+            limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
+      ),
     ]);
 
     const complete =
@@ -539,7 +588,8 @@ export async function bootstrapPackage(
       reproductionEvents.length <= BOOTSTRAP_EVENT_LIMIT &&
       harvests.length <= BOOTSTRAP_EVENT_LIMIT &&
       financeEntries.length <= BOOTSTRAP_EVENT_LIMIT &&
-      bankTransactions.length <= BOOTSTRAP_EVENT_LIMIT;
+      bankTransactions.length <= BOOTSTRAP_EVENT_LIMIT &&
+      machineLogs.length <= BOOTSTRAP_EVENT_LIMIT;
 
     if (weighings.length > BOOTSTRAP_EVENT_LIMIT) {
       weighings.length = BOOTSTRAP_EVENT_LIMIT;
@@ -568,6 +618,9 @@ export async function bootstrapPackage(
     if (bankTransactions.length > BOOTSTRAP_EVENT_LIMIT) {
       bankTransactions.length = BOOTSTRAP_EVENT_LIMIT;
     }
+    if (machineLogs.length > BOOTSTRAP_EVENT_LIMIT) {
+      machineLogs.length = BOOTSTRAP_EVENT_LIMIT;
+    }
 
     return {
       last_seq: lastSeq,
@@ -591,6 +644,8 @@ export async function bootstrapPackage(
       finance_entries: financeEntries,
       carcass_yields: carcassYields,
       bank_transactions: bankTransactions,
+      machines,
+      machine_logs: machineLogs,
     };
   });
 }
@@ -2238,6 +2293,142 @@ async function ignoreBankTransaction(
   return result;
 }
 
+async function insertMachine(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = machinePayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+  const initial = payload.initial_hour_meter ?? 0;
+  const hourMeter = Math.max(initial, payload.hour_meter ?? initial);
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(machine)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        name: payload.name,
+        kind: payload.kind,
+        initialHourMeter: String(initial),
+        hourMeter: String(hourMeter),
+        serviceIntervalHours:
+          payload.service_interval_hours === null ||
+          payload.service_interval_hours === undefined
+            ? null
+            : String(payload.service_interval_hours),
+        notes: payload.notes ?? null,
+        deviceId,
+        clientMutationId: mutation.client_mutation_id,
+      })
+      .onConflictDoNothing({
+        target: [machine.orgId, machine.clientMutationId],
+      })
+      .returning({ id: machine.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function insertMachineLog(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = machineLogPayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const result = await asUser(userId, async (db) => {
+    const machineRows = await rowsOf(
+      db,
+      sql`select id, hour_meter from machine
+          where id = ${payload.machine_id}
+            and org_id = ${orgId}
+            and farm_id = ${payload.farm_id}
+            and deleted_at is null
+          for update`,
+    );
+
+    const target = machineRows[0];
+    if (!target) {
+      return rejected(mutation.client_mutation_id, "NOT_FOUND");
+    }
+
+    const inserted = await db
+      .insert(machineLog)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        machineId: payload.machine_id,
+        kind: payload.kind,
+        occurredAt: payload.occurred_at ?? new Date(),
+        hourMeter: String(payload.hour_meter),
+        quantity:
+          payload.quantity === null || payload.quantity === undefined
+            ? null
+            : String(payload.quantity),
+        costCents: payload.cost_cents ?? 0,
+        description: payload.description ?? null,
+        notes: payload.notes ?? null,
+        deviceId,
+        clientMutationId: mutation.client_mutation_id,
+      })
+      .onConflictDoNothing({
+        target: [machineLog.orgId, machineLog.clientMutationId],
+      })
+      .returning({ id: machineLog.id });
+
+    if (inserted.length === 0) {
+      return {
+        client_mutation_id: mutation.client_mutation_id,
+        status: "duplicate" as const,
+        id: payload.id,
+      };
+    }
+
+    const currentHour = Number(target.hour_meter ?? 0);
+    if (payload.hour_meter > currentHour) {
+      await db
+        .update(machine)
+        .set({
+          hourMeter: String(payload.hour_meter),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(machine.id, payload.machine_id), eq(machine.orgId, orgId)));
+    }
+
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "applied" as const,
+      id: payload.id,
+    };
+  });
+
+  return result;
+}
+
 async function dispatchMutation(
   userId: string,
   orgId: string,
@@ -2293,6 +2484,10 @@ async function dispatchMutation(
       return matchBankTransaction(userId, orgId, mutation);
     case "bank_ignore":
       return ignoreBankTransaction(userId, orgId, mutation);
+    case "machine":
+      return insertMachine(userId, orgId, mutation, deviceId);
+    case "machine_log":
+      return insertMachineLog(userId, orgId, mutation, deviceId);
   }
 }
 

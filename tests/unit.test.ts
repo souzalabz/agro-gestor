@@ -14,6 +14,7 @@ import {
   staleWeighingAnimals,
   stockAlerts,
 } from "../lib/dashboard";
+import { fleetSummary, machineSummary } from "../lib/fleet";
 import {
   marginByActivity,
   marginByLot,
@@ -47,6 +48,8 @@ import type {
   LocalHealthEvent,
   LocalItem,
   LocalLot,
+  LocalMachine,
+  LocalMachineLog,
   LocalStockMovement,
   LocalWeighing,
 } from "../lib/offline/db";
@@ -1094,4 +1097,81 @@ test("painel: estoque mínimo, carência e pesagem atrasada", () => {
   assert.equal(seasons[0].areaHa, 50);
   assert.equal(seasons[0].sacas, 1500);
   assert.equal(seasons[0].productivity, 30);
+});
+
+test("frota: custo/hora e preventiva por horímetro", () => {
+  const machine: LocalMachine = {
+    id: "m1",
+    farm_id: "farm1",
+    name: "Trator 1",
+    kind: "tractor",
+    status: "active",
+    initial_hour_meter: "100",
+    hour_meter: "700",
+    service_interval_hours: "250",
+    notes: null,
+  };
+  const baseLog: LocalMachineLog = {
+    id: "l",
+    farm_id: "farm1",
+    machine_id: "m1",
+    kind: "service",
+    occurred_at: "2026-11-01T12:00:00.000Z",
+    hour_meter: "0",
+    quantity: null,
+    cost_cents: 0,
+    description: null,
+    notes: null,
+  };
+  const logs: LocalMachineLog[] = [
+    {
+      ...baseLog,
+      id: "l1",
+      kind: "fuel",
+      hour_meter: "200",
+      quantity: "10",
+      cost_cents: 50000,
+    },
+    {
+      ...baseLog,
+      id: "l2",
+      kind: "maintenance",
+      hour_meter: "350",
+      cost_cents: 30000,
+    },
+    {
+      ...baseLog,
+      id: "l3",
+      kind: "service",
+      hour_meter: "390",
+      cost_cents: 20000,
+    },
+  ];
+
+  const summary = machineSummary(machine, logs);
+  assert.equal(summary.currentHour, 700);
+  assert.equal(summary.hoursWorked, 600);
+  assert.equal(summary.totalCostCents, 100000);
+  assert.equal(summary.fuelLiters, 10);
+  assert.equal(summary.fuelCostCents, 50000);
+  assert.equal(summary.maintenanceCostCents, 50000);
+  assert.equal(summary.costPerHourCents, 167);
+  assert.equal(summary.lastServiceHour, 390);
+  assert.equal(summary.nextServiceHour, 640);
+  assert.equal(summary.dueInHours, -60);
+  assert.equal(summary.serviceDue, true);
+
+  const second: LocalMachine = {
+    ...machine,
+    id: "m2",
+    name: "Caminhão",
+    kind: "truck",
+    initial_hour_meter: "0",
+    hour_meter: "100",
+    service_interval_hours: null,
+  };
+  const fleet = fleetSummary([machine, second], logs);
+  assert.equal(fleet.machines.length, 2);
+  assert.equal(fleet.dueCount, 1);
+  assert.equal(fleet.totalCostCents, 100000);
 });

@@ -7,6 +7,8 @@ import {
   type HarvestUnit,
   type HealthKind,
   type LocalNote,
+  type MachineKind,
+  type MachineLogKind,
   type OutboxItem,
   type ReproKind,
 } from "./db";
@@ -58,6 +60,9 @@ type BootstrapPayload = {
   cost_centers?: Row[];
   finance_entries?: Row[];
   carcass_yields?: Row[];
+  bank_transactions?: Row[];
+  machines?: Row[];
+  machine_logs?: Row[];
 };
 
 type Row = Record<string, unknown>;
@@ -1317,6 +1322,142 @@ export async function ignoreBankTransaction(
   void syncNow();
 }
 
+export async function recordMachine(input: {
+  farmId: string;
+  name: string;
+  kind: MachineKind;
+  initialHourMeter?: number;
+  hourMeter?: number;
+  serviceIntervalHours?: number | null;
+  notes?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const initial = input.initialHourMeter ?? 0;
+  const hourMeter = Math.max(initial, input.hourMeter ?? initial);
+  const name = input.name.trim();
+  const notes = input.notes?.trim() ? input.notes.trim() : null;
+  const interval =
+    input.serviceIntervalHours && input.serviceIntervalHours > 0
+      ? input.serviceIntervalHours
+      : null;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "machine",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      name,
+      kind: input.kind,
+      initial_hour_meter: initial,
+      hour_meter: hourMeter,
+      ...(interval !== null ? { service_interval_hours: interval } : {}),
+      ...(notes ? { notes } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.machines, db.outbox, async () => {
+    await db.machines.put({
+      id,
+      farm_id: input.farmId,
+      name,
+      kind: input.kind,
+      status: "active",
+      initial_hour_meter: String(initial),
+      hour_meter: String(hourMeter),
+      service_interval_hours: interval === null ? null : String(interval),
+      notes,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+export async function recordMachineLog(input: {
+  farmId: string;
+  machineId: string;
+  kind: MachineLogKind;
+  occurredAt?: string;
+  hourMeter: number;
+  quantity?: number | null;
+  costCents?: number;
+  description?: string | null;
+  notes?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const occurredAt = input.occurredAt ?? new Date().toISOString();
+  const description = input.description?.trim()
+    ? input.description.trim()
+    : null;
+  const notes = input.notes?.trim() ? input.notes.trim() : null;
+  const quantity =
+    input.quantity === null || input.quantity === undefined
+      ? null
+      : input.quantity;
+  const costCents = input.costCents ?? 0;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "machine_log",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      machine_id: input.machineId,
+      kind: input.kind,
+      occurred_at: occurredAt,
+      hour_meter: input.hourMeter,
+      ...(quantity !== null ? { quantity } : {}),
+      cost_cents: costCents,
+      ...(description ? { description } : {}),
+      ...(notes ? { notes } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.machines, db.machineLogs, db.outbox, async () => {
+    await db.machineLogs.put({
+      id,
+      farm_id: input.farmId,
+      machine_id: input.machineId,
+      kind: input.kind,
+      occurred_at: occurredAt,
+      hour_meter: String(input.hourMeter),
+      quantity: quantity === null ? null : String(quantity),
+      cost_cents: costCents,
+      description,
+      notes,
+    });
+
+    const machine = await db.machines.get(input.machineId);
+    if (machine && input.hourMeter > Number(machine.hour_meter)) {
+      await db.machines.put({
+        ...machine,
+        hour_meter: String(input.hourMeter),
+      });
+    }
+
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
 async function flushPush(db: AgroDB): Promise<void> {
   const all = await db.outbox.toArray();
   const batch = all
@@ -1764,6 +1905,53 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
           });
         }
         break;
+      case "machine":
+        if (deleted) {
+          await db.machines.delete(change.id);
+        } else {
+          await db.machines.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            name: asText(row?.name),
+            kind:
+              row?.kind === "truck" ||
+              row?.kind === "implement" ||
+              row?.kind === "other"
+                ? row.kind
+                : "tractor",
+            status: asText(row?.status) || "active",
+            initial_hour_meter: asText(row?.initial_hour_meter) || "0",
+            hour_meter: asText(row?.hour_meter) || "0",
+            service_interval_hours: asNullableText(
+              row?.service_interval_hours,
+            ),
+            notes: asNullableText(row?.notes),
+          });
+        }
+        break;
+      case "machine_log":
+        if (deleted) {
+          await db.machineLogs.delete(change.id);
+        } else {
+          await db.machineLogs.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            machine_id: asText(row?.machine_id),
+            kind:
+              row?.kind === "fuel" ||
+              row?.kind === "maintenance" ||
+              row?.kind === "other"
+                ? row.kind
+                : "service",
+            occurred_at: asText(row?.occurred_at),
+            hour_meter: asText(row?.hour_meter) || "0",
+            quantity: asNullableText(row?.quantity),
+            cost_cents: Number(row?.cost_cents ?? 0),
+            description: asNullableText(row?.description),
+            notes: asNullableText(row?.notes),
+          });
+        }
+        break;
       default:
         break;
     }
@@ -1833,6 +2021,9 @@ async function bootstrapLocalData(): Promise<boolean> {
   add("cost_center", payload.cost_centers);
   add("finance_entry", payload.finance_entries);
   add("carcass_yield", payload.carcass_yields);
+  add("bank_transaction", payload.bank_transactions);
+  add("machine", payload.machines);
+  add("machine_log", payload.machine_logs);
 
   await applyChanges(db, changes);
 
@@ -1951,6 +2142,8 @@ export async function clearOfflineData(): Promise<void> {
       db.financeEntries.clear(),
       db.carcassYields.clear(),
       db.bankTransactions.clear(),
+      db.machines.clear(),
+      db.machineLogs.clear(),
       db.notes.clear(),
       db.outbox.clear(),
       db.meta.clear(),
@@ -1981,6 +2174,8 @@ export async function resetLocalData(): Promise<SyncSnapshot> {
     db.financeEntries.clear(),
     db.carcassYields.clear(),
     db.bankTransactions.clear(),
+    db.machines.clear(),
+    db.machineLogs.clear(),
     db.notes.clear(),
   ]);
   await db.meta.put({ key: "lastSeq", value: "0" });

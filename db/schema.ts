@@ -729,6 +729,59 @@ export const bankTransaction = pgTable("bank_transaction", {
     .defaultNow(),
 });
 
+export const machine = pgTable("machine", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  name: text("name").notNull(),
+  kind: text("kind").notNull().default("tractor"),
+  status: text("status").notNull().default("active"),
+  initialHourMeter: numeric("initial_hour_meter", {
+    precision: 12,
+    scale: 1,
+  })
+    .notNull()
+    .default("0"),
+  hourMeter: numeric("hour_meter", { precision: 12, scale: 1 })
+    .notNull()
+    .default("0"),
+  serviceIntervalHours: numeric("service_interval_hours", {
+    precision: 10,
+    scale: 1,
+  }),
+  notes: text("notes"),
+  deviceId: uuid("device_id"),
+  createdBy: uuid("created_by"),
+  clientMutationId: uuid("client_mutation_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+});
+
+export const machineLog = pgTable("machine_log", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  machineId: uuid("machine_id").notNull(),
+  kind: text("kind").notNull().default("service"),
+  occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  hourMeter: numeric("hour_meter", { precision: 12, scale: 1 }).notNull(),
+  quantity: numeric("quantity", { precision: 14, scale: 3 }),
+  costCents: bigint("cost_cents", { mode: "number" }).notNull().default(0),
+  description: text("description"),
+  notes: text("notes"),
+  deviceId: uuid("device_id"),
+  createdBy: uuid("created_by"),
+  clientMutationId: uuid("client_mutation_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export const financeEntry = pgTable("finance_entry", {
   id: uuid("id").primaryKey(),
   orgId: uuid("org_id").notNull(),

@@ -63,6 +63,10 @@ export function canManageFinance(role: Role): boolean {
   );
 }
 
+export function canManageFleet(role: Role): boolean {
+  return role === "owner" || role === "admin" || role === "manager";
+}
+
 export function canResolveConflicts(role: Role): boolean {
   return role === "owner" || role === "admin" || role === "manager";
 }

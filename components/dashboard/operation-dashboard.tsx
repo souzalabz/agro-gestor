@@ -20,6 +20,7 @@ import {
   staleWeighingAnimals,
   stockAlerts,
 } from "@/lib/dashboard";
+import { fleetSummary } from "@/lib/fleet";
 import { formatCents, summarizeFinance } from "@/lib/finance";
 import { formatArea, formatDate, relativeTime } from "@/lib/format";
 import {
@@ -32,6 +33,8 @@ import {
   type LocalHealthEvent,
   type LocalItem,
   type LocalLot,
+  type LocalMachine,
+  type LocalMachineLog,
   type LocalStockMovement,
   type LocalWeighing,
 } from "@/lib/offline/db";
@@ -52,6 +55,8 @@ type DashboardData = {
   healthEvents: LocalHealthEvent[];
   harvests: LocalHarvest[];
   entries: LocalFinanceEntry[];
+  machines: LocalMachine[];
+  machineLogs: LocalMachineLog[];
   snapshot: SyncSnapshot;
 };
 
@@ -84,6 +89,8 @@ export function OperationDashboard() {
       healthEvents,
       harvests,
       entries,
+      machines,
+      machineLogs,
       snapshot,
     ] = await Promise.all([
       db.farms.orderBy("name").toArray(),
@@ -96,6 +103,8 @@ export function OperationDashboard() {
       db.healthEvents.toArray(),
       db.harvests.toArray(),
       db.financeEntries.toArray(),
+      db.machines.orderBy("name").toArray(),
+      db.machineLogs.toArray(),
       getSyncSnapshot(),
     ]);
 
@@ -110,6 +119,8 @@ export function OperationDashboard() {
       healthEvents,
       harvests,
       entries,
+      machines,
+      machineLogs,
       snapshot,
     });
   }, []);
@@ -145,6 +156,7 @@ export function OperationDashboard() {
     const stale = staleWeighingAnimals(activeAnimals, data.weighings);
     const seasons = seasonSummaries(data.harvests);
     const finance = summarizeFinance(data.entries);
+    const fleet = fleetSummary(data.machines, data.machineLogs);
     const overdueCount = data.entries.filter(
       (entry) => entry.status === "open" && entry.due_date < today(),
     ).length;
@@ -221,6 +233,21 @@ export function OperationDashboard() {
       });
     }
 
+    if (fleet.dueCount > 0) {
+      alerts.push({
+        key: "fleet-preventive",
+        tone: "error",
+        title: `${fleet.dueCount} máquina(s) com preventiva vencida`,
+        detail:
+          fleet.machines
+            .filter((machine) => machine.serviceDue)
+            .slice(0, 3)
+            .map((machine) => machine.name)
+            .join(", ") + ".",
+        href: "/frota",
+      });
+    }
+
     const areaHa = data.fields.reduce(
       (total, field) => total + (Number(field.area_ha) || 0),
       0,
@@ -240,6 +267,9 @@ export function OperationDashboard() {
       const farmStale = stale.filter(
         (item) => animalById.get(item.animalId)?.farm_id === farm.id,
       );
+      const farmServiceDue = fleet.machines.filter(
+        (machine) => machine.farmId === farm.id && machine.serviceDue,
+      ).length;
       const area = fields.reduce(
         (total, field) => total + (Number(field.area_ha) || 0),
         0,
@@ -251,7 +281,8 @@ export function OperationDashboard() {
         lots: lots.length,
         fields: fields.length,
         areaHa: area,
-        alerts: farmWithdrawals.length + farmStale.length,
+        alerts:
+          farmWithdrawals.length + farmStale.length + farmServiceDue,
       };
     });
 
@@ -262,6 +293,7 @@ export function OperationDashboard() {
       stale,
       seasons,
       finance,
+      fleet,
       overdueCount,
       alerts,
       areaHa,
