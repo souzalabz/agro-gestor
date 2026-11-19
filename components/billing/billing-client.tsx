@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +21,11 @@ import {
 import { EMPTY_FORM } from "@/lib/form";
 import { formatCents, formatDueDate } from "@/lib/finance";
 import { formatDate } from "@/lib/format";
+import {
+  annualSavingsCents,
+  cyclePriceCents,
+  recommendPlan,
+} from "@/lib/plan-recommendation";
 import {
   planModulesLabel,
   planStatusLabel,
@@ -84,8 +89,25 @@ export function BillingClient({
     EMPTY_FORM,
   );
 
+  const [cycle, setCycle] = useState<"month" | "year">(
+    overview.organization.billingCycle === "year" ? "year" : "month",
+  );
+
   const currentPlan = overview.plans.find(
     (plan) => plan.code === overview.organization.planCode,
+  );
+  const currentCycle: "month" | "year" =
+    overview.organization.billingCycle === "year" ? "year" : "month";
+  const recommendation = recommendPlan(
+    overview.plans.map((plan) => ({
+      code: plan.code,
+      name: plan.name,
+      priceCents: plan.priceCents,
+      annualPriceCents: plan.annualPriceCents,
+      sortOrder: plan.sortOrder,
+      limits: plan.limits,
+    })),
+    overview.usage,
   );
 
   return (
@@ -113,9 +135,9 @@ export function BillingClient({
               </p>
               <p className="text-sm text-muted">
                 {currentPlan
-                  ? `${formatCents(currentPlan.priceCents)} ${intervalLabel(
-                      currentPlan.billingInterval,
-                    )}`
+                  ? `${formatCents(
+                      cyclePriceCents(currentPlan, currentCycle),
+                    )} ${intervalLabel(currentCycle === "year" ? "year" : "month")}`
                   : "Plano sem preço cadastrado"}
               </p>
             </div>
@@ -158,25 +180,62 @@ export function BillingClient({
       ) : null}
 
       <div>
-        <div className="mb-3">
-          <h2 className="text-lg font-semibold">Planos</h2>
-          <p className="text-sm text-muted">
-            Preço mensal em reais. A cobrança é manual até a integração com o
-            gateway.
-          </p>
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">Planos</h2>
+            <p className="text-sm text-muted">
+              Preço mensal ou anual. A cobrança é manual até a integração com o
+              gateway.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={cycle === "month" ? "primary" : "secondary"}
+              onClick={() => setCycle("month")}
+            >
+              Mensal
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={cycle === "year" ? "primary" : "secondary"}
+              onClick={() => setCycle("year")}
+            >
+              Anual · 2 meses grátis
+            </Button>
+          </div>
         </div>
-        <div className="grid gap-4 lg:grid-cols-3">
-          {overview.plans.map((plan) => (
-            <PlanCard
-              key={plan.code}
-              plan={plan}
-              current={plan.code === overview.organization.planCode}
-              canManage={canManage}
-              pending={changePending}
-              action={changeAction}
-            />
-          ))}
-        </div>
+
+        {recommendation ? (
+          <Alert
+            tone={
+              recommendation.plan.code === overview.organization.planCode
+                ? "success"
+                : "info"
+            }
+          >
+            <strong>
+              Plano recomendado: {recommendation.plan.name}.
+            </strong>{" "}
+            {recommendation.reason}
+          </Alert>
+        ) : null}
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        {overview.plans.map((plan) => (
+          <PlanCard
+            key={plan.code}
+            plan={plan}
+            cycle={cycle}
+            current={plan.code === overview.organization.planCode}
+            canManage={canManage}
+            pending={changePending}
+            action={changeAction}
+          />
+        ))}
       </div>
 
       <Card>
@@ -253,17 +312,22 @@ export function BillingClient({
 
 function PlanCard({
   plan,
+  cycle,
   current,
   canManage,
   pending,
   action,
 }: {
   plan: BillingPlan;
+  cycle: "month" | "year";
   current: boolean;
   canManage: boolean;
   pending: boolean;
   action: (formData: FormData) => void;
 }) {
+  const price = cyclePriceCents(plan, cycle);
+  const savings = annualSavingsCents(plan);
+
   return (
     <Card className={current ? "ring-2 ring-brand-500" : undefined}>
       <CardHeader>
@@ -272,23 +336,45 @@ function PlanCard({
             <CardTitle>{plan.name}</CardTitle>
             <CardDescription>{limitLabel(plan.limits)}</CardDescription>
           </div>
-          {current ? <Badge tone="brand">Atual</Badge> : null}
+          <div className="flex flex-col items-end gap-1">
+            {current ? <Badge tone="brand">Atual</Badge> : null}
+            {plan.recommended ? <Badge tone="accent">Recomendado</Badge> : null}
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
         <p className="text-xl font-semibold tabular-nums">
-          {formatCents(plan.priceCents)}
+          {formatCents(price)}
           <span className="ml-1 text-xs font-normal text-muted">
-            {intervalLabel(plan.billingInterval)}
+            {cycle === "year" ? "por ano" : "por mês"}
           </span>
         </p>
+        {cycle === "year" && savings > 0 ? (
+          <p className="text-xs text-emerald-700">
+            Economize {formatCents(savings)} no ano.
+          </p>
+        ) : null}
+        <p className="text-xs text-muted">{plan.tagline}</p>
         <p className="text-xs text-muted">{planModulesLabel(plan.limits.modules)}</p>
+
+        {plan.features.length > 0 ? (
+          <ul className="space-y-1 text-xs text-muted">
+            {plan.features.map((feature) => (
+              <li key={feature}>· {feature}</li>
+            ))}
+          </ul>
+        ) : null}
 
         {canManage && !current ? (
           <form action={action}>
             <input type="hidden" name="planCode" value={plan.code} />
+            <input type="hidden" name="cycle" value={cycle} />
             <Button type="submit" variant="secondary" disabled={pending}>
-              {pending ? "Alterando…" : `Mudar para ${plan.name}`}
+              {pending
+                ? "Alterando…"
+                : `Mudar para ${plan.name} ${
+                    cycle === "year" ? "anual" : "mensal"
+                  }`}
             </Button>
           </form>
         ) : null}
@@ -348,7 +434,8 @@ function InvoiceRow({
           {invoice.planName} · {formatCents(invoice.amountCents)}
         </p>
         <p className="mt-0.5 text-xs text-muted">
-          Período {formatDueDate(invoice.periodStart)} a{" "}
+          {invoice.billingCycle === "year" ? "Anual" : "Mensal"} · período{" "}
+          {formatDueDate(invoice.periodStart)} a{" "}
           {formatDueDate(invoice.periodEnd)} · vence{" "}
           {formatDueDate(invoice.dueDate)}
           {invoice.paidAt ? ` · paga em ${formatDate(invoice.paidAt)}` : ""}

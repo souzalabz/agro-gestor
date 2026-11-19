@@ -21,9 +21,15 @@ export type BillingResult =
 export type BillingPlan = {
   code: string;
   name: string;
+  tagline: string | null;
+  description: string | null;
   priceCents: number;
+  annualPriceCents: number;
   currency: string;
   billingInterval: string;
+  recommended: boolean;
+  sortOrder: number;
+  features: string[];
   limits: PlanLimits;
 };
 
@@ -33,6 +39,7 @@ export type BillingInvoiceView = {
   planName: string;
   amountCents: number;
   currency: string;
+  billingCycle: string;
   periodStart: string;
   periodEnd: string;
   dueDate: string;
@@ -47,6 +54,7 @@ export type BillingOverview = {
     name: string;
     planCode: string;
     status: string;
+    billingCycle: string;
     trialEndsAt: string | null;
     billingEmail: string | null;
   };
@@ -66,10 +74,17 @@ function dateOnly(date: Date): string {
   )}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function currentPeriod(): { start: string; end: string; due: string } {
+function currentPeriod(cycle: "month" | "year" = "month"): {
+  start: string;
+  end: string;
+  due: string;
+} {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth(), 1);
-  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  const end =
+    cycle === "year"
+      ? new Date(now.getFullYear() + 1, now.getMonth(), 0)
+      : new Date(now.getFullYear(), now.getMonth() + 1, 0);
   const due = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 10);
   return { start: dateOnly(start), end: dateOnly(end), due: dateOnly(due) };
 }
@@ -114,7 +129,7 @@ export async function getBillingOverview(
         .select()
         .from(plan)
         .where(eq(plan.isActive, true))
-        .orderBy(asc(plan.priceCents)),
+        .orderBy(asc(plan.sortOrder), asc(plan.priceCents)),
       db
         .select({ value: sql<number>`count(*)::int` })
         .from(farm)
@@ -148,15 +163,22 @@ export async function getBillingOverview(
         name: org.name,
         planCode: org.planCode,
         status: org.status,
+        billingCycle: org.billingCycle,
         trialEndsAt: org.trialEndsAt?.toISOString() ?? null,
         billingEmail: org.billingEmail,
       },
       plans: plans.map((item) => ({
         code: item.code,
         name: item.name,
+        tagline: item.tagline,
+        description: item.description,
         priceCents: item.priceCents,
+        annualPriceCents: item.annualPriceCents,
         currency: item.currency,
         billingInterval: item.billingInterval,
+        recommended: item.recommended,
+        sortOrder: item.sortOrder,
+        features: Array.isArray(item.features) ? item.features : [],
         limits: parsePlanLimits(item.limits),
       })),
       usage: {
@@ -170,6 +192,7 @@ export async function getBillingOverview(
         planName: planNames.get(invoice.planCode) ?? invoice.planCode,
         amountCents: invoice.amountCents,
         currency: invoice.currency,
+        billingCycle: invoice.billingCycle,
         periodStart: invoice.periodStart,
         periodEnd: invoice.periodEnd,
         dueDate: invoice.dueDate,
@@ -189,9 +212,10 @@ async function ensureCurrentInvoice(
   planCode: string,
   amountCents: number,
   currency: string,
+  cycle: "month" | "year",
 ): Promise<boolean> {
   if (amountCents <= 0) return false;
-  const period = currentPeriod();
+  const period = currentPeriod(cycle);
 
   const existing = await db
     .select({ id: billingInvoice.id })
@@ -213,6 +237,7 @@ async function ensureCurrentInvoice(
     planCode,
     amountCents,
     currency,
+    billingCycle: cycle,
     periodStart: period.start,
     periodEnd: period.end,
     dueDate: period.due,
@@ -227,6 +252,7 @@ export async function changePlan(
   userId: string,
   orgId: string,
   planCode: string,
+  cycle: "month" | "year" = "month",
 ): Promise<BillingResult> {
   try {
     return await asUser(userId, async (db) => {
@@ -248,6 +274,7 @@ export async function changePlan(
         return { ok: false as const, error: "Plano indisponível." };
       }
 
+      const billingCycle = target.code === "trial" ? "month" : cycle;
       const trialEndsAt =
         target.code === "trial"
           ? new Date(Date.now() + 14 * 86_400_000)
@@ -258,23 +285,30 @@ export async function changePlan(
         .set({
           planCode: target.code,
           status: target.code === "trial" ? "trial" : "active",
+          billingCycle,
           trialEndsAt,
         })
         .where(eq(organization.id, orgId));
+
+      const amountCents =
+        billingCycle === "year"
+          ? target.annualPriceCents
+          : target.priceCents;
 
       const created = await ensureCurrentInvoice(
         db,
         userId,
         orgId,
         target.code,
-        target.priceCents,
+        amountCents,
         target.currency,
+        billingCycle,
       );
 
       return {
         ok: true as const,
         message: created
-          ? `Plano alterado para ${target.name}. Fatura do mês gerada.`
+          ? `Plano alterado para ${target.name}. Fatura do período gerada.`
           : `Plano alterado para ${target.name}.`,
       };
     });
@@ -299,11 +333,17 @@ export async function createInvoice(
       }
 
       const [org] = await db
-        .select({ planCode: organization.planCode })
+        .select({
+          planCode: organization.planCode,
+          billingCycle: organization.billingCycle,
+        })
         .from(organization)
         .where(eq(organization.id, orgId))
         .limit(1);
       if (!org) return { ok: false as const, error: "Organização não encontrada." };
+
+      const cycle: "month" | "year" =
+        org.billingCycle === "year" ? "year" : "month";
 
       const [current] = await db
         .select()
@@ -313,14 +353,17 @@ export async function createInvoice(
       if (!current) {
         return { ok: false as const, error: "Plano atual não encontrado." };
       }
-      if (current.priceCents <= 0) {
+
+      const amountCents =
+        cycle === "year" ? current.annualPriceCents : current.priceCents;
+      if (amountCents <= 0) {
         return {
           ok: false as const,
-          error: "O plano atual não tem cobrança mensal.",
+          error: "O plano atual não tem cobrança neste ciclo.",
         };
       }
 
-      const period = currentPeriod();
+      const period = currentPeriod(cycle);
       const existing = await db
         .select({ id: billingInvoice.id })
         .from(billingInvoice)
@@ -336,7 +379,7 @@ export async function createInvoice(
       if (existing.length > 0) {
         return {
           ok: false as const,
-          error: "Já existe fatura deste plano para o mês.",
+          error: "Já existe fatura deste plano para o período.",
         };
       }
 
@@ -344,8 +387,9 @@ export async function createInvoice(
         id: crypto.randomUUID(),
         orgId,
         planCode: current.code,
-        amountCents: current.priceCents,
+        amountCents,
         currency: current.currency,
+        billingCycle: cycle,
         periodStart: period.start,
         periodEnd: period.end,
         dueDate: period.due,

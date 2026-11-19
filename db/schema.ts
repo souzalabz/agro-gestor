@@ -59,10 +59,16 @@ const timestamps = {
 export const plan = pgTable("plan", {
   code: text("code").primaryKey(),
   name: text("name").notNull(),
+  tagline: text("tagline"),
+  description: text("description"),
   limits: jsonb("limits").$type<Record<string, unknown>>().notNull().default({}),
+  features: jsonb("features").$type<string[]>().notNull().default([]),
   priceCents: integer("price_cents").notNull().default(0),
+  annualPriceCents: integer("annual_price_cents").notNull().default(0),
   currency: char("currency", { length: 3 }).notNull().default("BRL"),
   billingInterval: text("billing_interval").notNull().default("month"),
+  recommended: boolean("recommended").notNull().default(false),
+  sortOrder: integer("sort_order").notNull().default(0),
   isActive: boolean("is_active").notNull().default(true),
   ...timestamps,
 });
@@ -88,6 +94,7 @@ export const organization = pgTable("organization", {
     .references(() => plan.code),
   status: orgStatus("status").notNull().default("trial"),
   billingEmail: text("billing_email"),
+  billingCycle: text("billing_cycle").notNull().default("month"),
   trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
   settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true })
@@ -832,6 +839,7 @@ export const billingInvoice = pgTable("billing_invoice", {
   planCode: text("plan_code").notNull(),
   amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
   currency: char("currency", { length: 3 }).notNull().default("BRL"),
+  billingCycle: text("billing_cycle").notNull().default("month"),
   periodStart: date("period_start").notNull(),
   periodEnd: date("period_end").notNull(),
   dueDate: date("due_date").notNull(),

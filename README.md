@@ -107,7 +107,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 69 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 70 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -152,9 +152,11 @@ R4 fechado: painel, alertas, relatórios, frota e vacinação programada.
 ## R5 — comercial
 
 - **Plano e cobrança** (`/plano`): plano atual, situação, avaliação, uso de fazendas/usuários/animais e comparação entre Avaliação, Essencial e Profissional.
-- **Troca de plano** pelo proprietário ou administrador, com geração automática da fatura do mês em planos pagos.
+- **Planos inteligentes**: preço mensal e anual, recursos por plano, economia no anual e **recomendação pelo uso atual** da organização.
+- **Troca de plano** pelo proprietário ou administrador, no ciclo mensal ou anual, com geração automática da fatura do período.
 - **Faturas manuais**: emissão, período, vencimento, baixa como paga e histórico; gateway/recorrência entram no próximo passo.
-- Migration `0016_billing.sql` com RLS por organização e escrita restrita a proprietário/administrador.
+- **Página de venda** pública (`/precos`): proposta, planos com alternância mensal/anual, recursos, FAQ e chamada para avaliação.
+- Migration `0016_billing.sql` e `0017_smart_billing.sql` (preço anual, recursos, recomendação, ciclo por organização e fatura).
 
 Próximo: limites de plano aplicados no servidor, onboarding guiado e integração de pagamento.
 

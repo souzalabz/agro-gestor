@@ -25,6 +25,13 @@ import {
   reportScheduleDue,
 } from "../lib/report-schedule";
 import {
+  annualSavingsCents,
+  cyclePriceCents,
+  planFits,
+  recommendPlan,
+  type RecommendationPlan,
+} from "../lib/plan-recommendation";
+import {
   parsePlanLimits,
   planModulesLabel,
   planStatusLabel,
@@ -1376,4 +1383,64 @@ test("planos: limites, uso e rótulos", () => {
   assert.equal(planStatusLabel("x"), "x");
   assert.equal(planModulesLabel(["core", "finance"]), "Núcleo · Financeiro");
   assert.equal(planModulesLabel([]), "—");
+});
+
+test("planos: recomenda o menor plano que cobre o uso", () => {
+  const plans: RecommendationPlan[] = [
+    {
+      code: "trial",
+      name: "Avaliação",
+      priceCents: 0,
+      annualPriceCents: 0,
+      sortOrder: 1,
+      limits: { farms: 1, users: 3, animals: 200 },
+    },
+    {
+      code: "essencial",
+      name: "Essencial",
+      priceCents: 19900,
+      annualPriceCents: 199000,
+      sortOrder: 2,
+      limits: { farms: 1, users: 5, animals: 1000 },
+    },
+    {
+      code: "profissional",
+      name: "Profissional",
+      priceCents: 49900,
+      annualPriceCents: 499000,
+      sortOrder: 3,
+      limits: { farms: 3, users: 15, animals: 10000 },
+    },
+  ];
+
+  assert.equal(
+    planFits(plans[1], { farms: 1, users: 5, animals: 1000 }),
+    true,
+  );
+  assert.equal(
+    planFits(plans[1], { farms: 2, users: 5, animals: 1000 }),
+    false,
+  );
+
+  const small = recommendPlan(plans, { farms: 1, users: 4, animals: 300 });
+  assert.ok(small);
+  assert.equal(small.plan.code, "essencial");
+  assert.equal(small.fits, true);
+
+  const medium = recommendPlan(plans, { farms: 2, users: 10, animals: 3000 });
+  assert.ok(medium);
+  assert.equal(medium.plan.code, "profissional");
+  assert.equal(medium.fits, true);
+
+  const tooBig = recommendPlan(plans, { farms: 9, users: 40, animals: 50000 });
+  assert.ok(tooBig);
+  assert.equal(tooBig.plan.code, "profissional");
+  assert.equal(tooBig.fits, false);
+
+  assert.equal(
+    annualSavingsCents(plans[1]),
+    19900 * 12 - 199000,
+  );
+  assert.equal(cyclePriceCents(plans[1], "month"), 19900);
+  assert.equal(cyclePriceCents(plans[1], "year"), 199000);
 });

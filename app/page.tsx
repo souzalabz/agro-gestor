@@ -24,6 +24,9 @@ export default async function Home() {
           <span className="text-sm font-semibold tracking-tight">AgroGestor</span>
         </Link>
         <nav className="flex items-center gap-2">
+          <Link href="/precos" className={buttonClass({ variant: "ghost", size: "sm" })}>
+            Planos
+          </Link>
           <Link href="/login" className={buttonClass({ variant: "ghost", size: "sm" })}>
             Entrar
           </Link>
@@ -59,6 +62,15 @@ export default async function Home() {
             >
               Começar agora
               <ArrowRight className="size-4" aria-hidden />
+            </Link>
+            <Link
+              href="/precos"
+              className={buttonClass({
+                variant: "ghost",
+                className: "text-brand-50 hover:bg-brand-700/60",
+              })}
+            >
+              Ver planos
             </Link>
             <Link
               href="/login"
@@ -111,7 +123,10 @@ export default async function Home() {
       </main>
 
       <footer className="border-t border-line px-5 py-6 text-center text-xs text-muted">
-        AgroGestor · produto em construção · R0
+        AgroGestor · gestão de fazenda mista ·{" "}
+        <Link href="/precos" className="underline">
+          planos e preços
+        </Link>
       </footer>
     </div>
   );

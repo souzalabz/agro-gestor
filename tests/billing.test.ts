@@ -96,6 +96,19 @@ test("billing: visão de plano, troca e fatura manual", async () => {
   assert.equal(afterPaid.invoices[0].status, "paid");
   assert.ok(afterPaid.invoices[0].paidAt);
   assert.equal(afterPaid.organization.status, "active");
+
+  const annual = await changePlan(U1, O1, "profissional", "year");
+  assert.equal(annual.ok, true);
+
+  const afterAnnual = await getBillingOverview(U1, O1);
+  assert.equal(afterAnnual.organization.planCode, "profissional");
+  assert.equal(afterAnnual.organization.billingCycle, "year");
+  const annualInvoice = afterAnnual.invoices.find(
+    (invoice) => invoice.billingCycle === "year",
+  );
+  assert.ok(annualInvoice);
+  assert.equal(annualInvoice.amountCents, 499000);
+  assert.equal(annualInvoice.planCode, "profissional");
 });
 
 test("billing: gerente não troca plano nem escreve fatura", async () => {
@@ -121,7 +134,7 @@ test("billing: leitura isolada por organização", async () => {
   const own = await asUser(U2, (db) =>
     db.select().from(billingInvoice).where(eq(billingInvoice.orgId, O1)),
   );
-  assert.equal(own.length, 1);
+  assert.equal(own.length, 2);
 
   const foreign = await asUser(U3, (db) =>
     db.select().from(billingInvoice).where(eq(billingInvoice.orgId, O1)),

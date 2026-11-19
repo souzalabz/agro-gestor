@@ -34,11 +34,13 @@ export async function changePlanAction(
 
   const planCode = text(formData, "planCode");
   if (!planCode) return { error: "Escolha um plano." };
+  const cycle = text(formData, "cycle") === "year" ? "year" : "month";
 
   const result = await changePlan(
     session.user.id,
     active.membership.orgId,
     planCode,
+    cycle,
   );
   if (!result.ok) return { error: result.error };
 
