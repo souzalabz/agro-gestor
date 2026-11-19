@@ -1738,7 +1738,10 @@ async function flushPush(db: AgroDB): Promise<void> {
     await db.outbox.update(item.seq, {
       status: "error",
       attempts: item.attempts + 1,
-      last_error: result.code ?? "REJECTED",
+      last_error:
+        result.code === "PLAN_LIMIT"
+          ? "Limite do plano atingido. Faça upgrade em Plano e cobrança."
+          : result.code ?? "REJECTED",
     });
     if (noteId) {
       await db.notes.update(noteId, { sync_state: "error" });

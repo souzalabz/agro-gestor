@@ -11,6 +11,8 @@ import test, { after, before } from "node:test";
 import { eq } from "drizzle-orm";
 import { asUser, closeDb, getRaw } from "../db/pg";
 import { billingInvoice } from "../db/schema";
+import { createFarm } from "../server/services/farm";
+import { inviteMember } from "../server/services/team";
 
 const dataDir = mkdtempSync(join(tmpdir(), "agro-billing-"));
 process.env.PGLITE_DIR = dataDir;
@@ -18,8 +20,10 @@ process.env.PGLITE_DIR = dataDir;
 const U1 = "00000000-0000-4000-8000-00000000a001";
 const U2 = "00000000-0000-4000-8000-00000000a002";
 const U3 = "00000000-0000-4000-8000-00000000a003";
+const U4 = "00000000-0000-4000-8000-00000000a004";
 const O1 = "00000000-0000-4000-8000-00000000b001";
 const O2 = "00000000-0000-4000-8000-00000000b002";
+const O3 = "00000000-0000-4000-8000-00000000b003";
 
 type BillingModule = typeof import("../server/services/billing");
 let getBillingOverview: BillingModule["getBillingOverview"];
@@ -42,16 +46,19 @@ before(async () => {
     insert into app_user (id, email, password_hash, full_name) values
       ('${U1}', 'b1@teste.local', 'x', 'Owner'),
       ('${U2}', 'b2@teste.local', 'x', 'Manager'),
-      ('${U3}', 'b3@teste.local', 'x', 'Outro');
+      ('${U3}', 'b3@teste.local', 'x', 'Outro'),
+      ('${U4}', 'b4@teste.local', 'x', 'Owner Trial');
 
     insert into organization (id, name, slug, plan_code) values
       ('${O1}', 'Org Billing', 'org-billing', 'trial'),
-      ('${O2}', 'Org Outra', 'org-outra', 'trial');
+      ('${O2}', 'Org Outra', 'org-outra', 'trial'),
+      ('${O3}', 'Org Trial', 'org-trial', 'trial');
 
     insert into membership (id, org_id, user_id, role, status) values
       ('00000000-0000-4000-8000-00000000c001', '${O1}', '${U1}', 'owner', 'active'),
       ('00000000-0000-4000-8000-00000000c002', '${O1}', '${U2}', 'manager', 'active'),
-      ('00000000-0000-4000-8000-00000000c003', '${O2}', '${U3}', 'owner', 'active');
+      ('00000000-0000-4000-8000-00000000c003', '${O2}', '${U3}', 'owner', 'active'),
+      ('00000000-0000-4000-8000-00000000c004', '${O3}', '${U4}', 'owner', 'active');
   `);
 
   const billing = await import("../server/services/billing");
@@ -140,4 +147,47 @@ test("billing: leitura isolada por organização", async () => {
     db.select().from(billingInvoice).where(eq(billingInvoice.orgId, O1)),
   );
   assert.equal(foreign.length, 0);
+});
+
+test("billing: limites do plano bloqueiam fazenda e usuário", async () => {
+  const farmInput = {
+    name: "Fazenda Trial",
+    city: null,
+    state: null,
+    totalAreaHa: null,
+    notes: null,
+  };
+
+  const firstFarm = await createFarm(U4, O3, farmInput);
+  assert.equal(firstFarm.ok, true);
+
+  const secondFarm = await createFarm(U4, O3, {
+    ...farmInput,
+    name: "Fazenda Dois",
+  });
+  assert.equal(secondFarm.ok, false);
+  if (!secondFarm.ok) {
+    assert.match(secondFarm.error, /1 fazenda/);
+  }
+
+  const firstInvite = await inviteMember(U4, O3, {
+    email: "convidado1@teste.local",
+    role: "manager",
+  });
+  assert.equal(firstInvite.ok, true);
+
+  const secondInvite = await inviteMember(U4, O3, {
+    email: "convidado2@teste.local",
+    role: "manager",
+  });
+  assert.equal(secondInvite.ok, true);
+
+  const thirdInvite = await inviteMember(U4, O3, {
+    email: "convidado3@teste.local",
+    role: "manager",
+  });
+  assert.equal(thirdInvite.ok, false);
+  if (!thirdInvite.ok) {
+    assert.match(thirdInvite.error, /3 usuário/);
+  }
 });

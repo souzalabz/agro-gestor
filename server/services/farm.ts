@@ -5,6 +5,7 @@ import { asUser, type Db } from "@/db/pg";
 import { farm, membership } from "@/db/schema";
 import { ServiceError } from "@/lib/form";
 import { canManageFarms } from "@/lib/rbac";
+import { assertFarmLimit } from "@/server/services/plan-limits";
 import type { FarmInput } from "@/lib/validation";
 
 export type FarmMutationResult =
@@ -50,6 +51,7 @@ export async function createFarm(
   try {
     const farmId = await asUser(userId, async (db) => {
       await assertCanManage(db, userId, orgId);
+      await assertFarmLimit(db, orgId);
       const id = randomUUID();
       await db.insert(farm).values({
         id,

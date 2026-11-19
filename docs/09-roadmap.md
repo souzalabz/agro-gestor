@@ -103,7 +103,7 @@ Saída: dono acessa semanalmente para decidir, não só para conferir.
 
 ## 8. R5 — SaaS comercial
 
-> **Em andamento:** planos e cobrança manual entregues (`/plano`): plano atual, uso versus limites, preço mensal/anual, recursos, recomendação pelo uso, troca de plano, fatura do período, baixa como paga e histórico. Página de venda pública em `/precos`. Faltam limites aplicados no servidor, onboarding guiado e gateway de pagamento.
+> **Em andamento:** planos e cobrança manual entregues (`/plano`): plano atual, uso versus limites, preço mensal/anual, recursos, recomendação pelo uso, troca de plano, fatura do período, baixa como paga e histórico. Página de venda pública em `/precos`. **Limites de fazendas, usuários e animais aplicados no servidor.** Faltam onboarding guiado e gateway de pagamento.
 
 - Signup self-service, trial de 14 dias, limites por plano.
 - Stripe (assinatura, inadimplência, upgrade/downgrade), fatura e recibo.

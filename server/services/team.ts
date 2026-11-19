@@ -16,6 +16,7 @@ import {
 import { ServiceError } from "@/lib/form";
 import { canManageTeam } from "@/lib/rbac";
 import { INVITE_TTL_DAYS, createSessionToken, hashToken } from "@/lib/session";
+import { assertUserLimit } from "@/server/services/plan-limits";
 
 export type TeamMutationResult =
   | { ok: true }
@@ -100,6 +101,8 @@ export async function inviteMember(
             eq(invitation.status, "pending"),
           ),
         );
+
+      await assertUserLimit(tx, orgId);
 
       await tx.insert(invitation).values({
         id: randomUUID(),

@@ -14,6 +14,7 @@ import { z } from "zod";
 import { asUser, getDb, type Db } from "@/db/pg";
 import { ServiceError } from "@/lib/form";
 import { advanceReportDate, localDateOnly } from "@/lib/report-schedule";
+import { animalLimitReached } from "@/server/services/plan-limits";
 import {
   animal,
   bankTransaction,
@@ -883,8 +884,26 @@ async function insertAnimal(
   }
   const payload = parsed.data;
 
-  const inserted = await asUser(userId, (db) =>
-    db
+  return asUser(userId, async (db) => {
+    const existing = await db
+      .select({ id: animal.id })
+      .from(animal)
+      .where(eq(animal.id, payload.id))
+      .limit(1);
+
+    if (existing.length > 0) {
+      return {
+        client_mutation_id: mutation.client_mutation_id,
+        status: "duplicate" as const,
+        id: payload.id,
+      };
+    }
+
+    if (await animalLimitReached(db, orgId)) {
+      return rejected(mutation.client_mutation_id, "PLAN_LIMIT");
+    }
+
+    const inserted = await db
       .insert(animal)
       .values({
         id: payload.id,
@@ -897,21 +916,21 @@ async function insertAnimal(
         birthDate: payload.birth_date ?? null,
       })
       .onConflictDoNothing({ target: animal.id })
-      .returning({ id: animal.id }),
-  );
+      .returning({ id: animal.id });
 
-  if (inserted.length === 0) {
+    if (inserted.length === 0) {
+      return {
+        client_mutation_id: mutation.client_mutation_id,
+        status: "duplicate" as const,
+        id: payload.id,
+      };
+    }
+
     return {
+      ...applied(payload.id),
       client_mutation_id: mutation.client_mutation_id,
-      status: "duplicate",
-      id: payload.id,
     };
-  }
-
-  return {
-    ...applied(payload.id),
-    client_mutation_id: mutation.client_mutation_id,
-  };
+  });
 }
 
 async function insertLot(
