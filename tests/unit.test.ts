@@ -3,13 +3,20 @@ import test from "node:test";
 import { gmdBetween } from "../lib/herd";
 import { healthReleaseDate, healthWithdrawalStatus } from "../lib/health";
 import {
+  cashFlowByMonth,
+  cashPosition,
   formatCents,
   formatDueDate,
+  formatMonth,
   isOverdue,
   localToday,
+  projectedBalance,
   summarizeFinance,
 } from "../lib/finance";
-import type { LocalFinanceEntry } from "../lib/offline/db";
+import type {
+  LocalFinanceAccount,
+  LocalFinanceEntry,
+} from "../lib/offline/db";
 import { productivityScHa, toSacas } from "../lib/harvest";
 import {
   isHeaderRow,
@@ -224,4 +231,106 @@ test("financeiro: formata valores, vencimento e resume contas", () => {
   assert.equal(summary.openReceivableCents, 25000);
   assert.equal(summary.overdueCents, 10000);
   assert.equal(summary.paidBalanceCents, 25000);
+});
+
+test("financeiro: fluxo de caixa realizado e projetado", () => {
+  const account: LocalFinanceAccount = {
+    id: "account",
+    name: "Conta",
+    kind: "bank",
+    opening_balance_cents: 100000,
+    is_active: true,
+  };
+
+  const base: LocalFinanceEntry = {
+    id: "base",
+    farm_id: null,
+    cost_center_id: null,
+    account_id: null,
+    kind: "payable",
+    status: "open",
+    description: "Conta",
+    amount_cents: 0,
+    due_date: "2026-11-18",
+    paid_at: null,
+    category: null,
+    notes: null,
+  };
+
+  const entries: LocalFinanceEntry[] = [
+    {
+      ...base,
+      id: "pago-out",
+      status: "paid",
+      kind: "payable",
+      amount_cents: 5000,
+      due_date: "2026-11-05",
+      paid_at: "2026-11-05T12:00:00.000Z",
+    },
+    {
+      ...base,
+      id: "pago-in",
+      status: "paid",
+      kind: "receivable",
+      amount_cents: 3000,
+      due_date: "2026-11-10",
+      paid_at: "2026-11-10T12:00:00.000Z",
+    },
+    {
+      ...base,
+      id: "outubro",
+      status: "paid",
+      kind: "receivable",
+      amount_cents: 1000,
+      due_date: "2026-10-10",
+      paid_at: "2026-10-10T12:00:00.000Z",
+    },
+    {
+      ...base,
+      id: "aberto-nov",
+      kind: "payable",
+      amount_cents: 2000,
+      due_date: "2026-11-20",
+    },
+    {
+      ...base,
+      id: "aberto-dez",
+      kind: "receivable",
+      amount_cents: 7000,
+      due_date: "2026-12-15",
+    },
+    {
+      ...base,
+      id: "cancelada",
+      status: "canceled",
+      kind: "receivable",
+      amount_cents: 9000,
+      due_date: "2026-12-01",
+    },
+  ];
+
+  const today = new Date(2026, 10, 18);
+  const flow = cashFlowByMonth(entries, {
+    pastMonths: 1,
+    futureMonths: 1,
+    today,
+  });
+
+  assert.deepEqual(
+    flow.map((month) => month.month),
+    ["2026-10", "2026-11", "2026-12"],
+  );
+  assert.equal(flow[0].realizedInCents, 1000);
+  assert.equal(flow[1].realizedInCents, 3000);
+  assert.equal(flow[1].realizedOutCents, 5000);
+  assert.equal(flow[1].projectedOutCents, 2000);
+  assert.equal(flow[2].projectedInCents, 7000);
+  assert.equal(flow[2].projectedOutCents, 0);
+
+  assert.equal(cashPosition([account], entries), 99000);
+  assert.equal(
+    projectedBalance([account], entries, { days: 30, today }),
+    104000,
+  );
+  assert.equal(formatMonth("2026-11"), "nov/2026");
 });

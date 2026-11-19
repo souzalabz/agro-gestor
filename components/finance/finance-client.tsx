@@ -16,10 +16,14 @@ import {
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import {
+  cashFlowByMonth,
+  cashPosition,
   formatCents,
   formatDueDate,
+  formatMonth,
   isOverdue,
   localToday,
+  projectedBalance,
   summarizeFinance,
 } from "@/lib/finance";
 import {
@@ -155,6 +159,24 @@ export function FinanceClient({ canManage }: { canManage: boolean }) {
   const summary = useMemo(
     () => summarizeFinance(data?.entries ?? []),
     [data],
+  );
+
+  const cashFlow = useMemo(
+    () => cashFlowByMonth(data?.entries ?? []),
+    [data],
+  );
+  const currentMonth = localToday().slice(0, 7);
+  const currentFlow = cashFlow.find((month) => month.month === currentMonth);
+  const monthNet =
+    (currentFlow?.realizedInCents ?? 0) -
+    (currentFlow?.realizedOutCents ?? 0);
+  const cashBalance = cashPosition(
+    data?.accounts ?? [],
+    data?.entries ?? [],
+  );
+  const projected = projectedBalance(
+    data?.accounts ?? [],
+    data?.entries ?? [],
   );
 
   const farmNames = useMemo(
@@ -362,6 +384,109 @@ export function FinanceClient({ canManage }: { canManage: boolean }) {
           tone={summary.paidBalanceCents >= 0 ? "success" : "danger"}
         />
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Fluxo de caixa</CardTitle>
+          <CardDescription>
+            Realizado pelas contas liquidadas; projetado pelos vencimentos em
+            aberto. Meses anteriores podem mostrar pendências vencidas.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted">
+                Saldo em caixa
+              </p>
+              <p className="mt-1 text-lg font-semibold tabular-nums">
+                {formatCents(cashBalance)}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted">
+                Realizado no mês
+              </p>
+              <p
+                className={`mt-1 text-lg font-semibold tabular-nums ${
+                  monthNet >= 0 ? "text-emerald-700" : "text-red-700"
+                }`}
+              >
+                {formatCents(monthNet)}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs font-medium uppercase tracking-wide text-muted">
+                Projeção 30 dias
+              </p>
+              <p
+                className={`mt-1 text-lg font-semibold tabular-nums ${
+                  projected >= 0 ? "text-emerald-700" : "text-red-700"
+                }`}
+              >
+                {formatCents(projected)}
+              </p>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[620px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-line text-xs uppercase tracking-wide text-muted">
+                  <th className="py-2 pr-3 font-medium">Mês</th>
+                  <th className="py-2 pr-3 font-medium">Entradas</th>
+                  <th className="py-2 pr-3 font-medium">Saídas</th>
+                  <th className="py-2 pr-3 font-medium">Realizado</th>
+                  <th className="py-2 font-medium">Projetado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {cashFlow.map((month) => {
+                  const realized =
+                    month.realizedInCents - month.realizedOutCents;
+                  const projection =
+                    month.projectedInCents - month.projectedOutCents;
+
+                  return (
+                    <tr key={month.month}>
+                      <td className="py-2 pr-3">
+                        <span className="font-medium">
+                          {formatMonth(month.month)}
+                        </span>
+                        {month.month === currentMonth ? (
+                          <Badge tone="brand" className="ml-2">
+                            atual
+                          </Badge>
+                        ) : null}
+                      </td>
+                      <td className="py-2 pr-3 tabular-nums text-emerald-700">
+                        {formatCents(month.realizedInCents)}
+                      </td>
+                      <td className="py-2 pr-3 tabular-nums text-red-700">
+                        {formatCents(month.realizedOutCents)}
+                      </td>
+                      <td
+                        className={`py-2 pr-3 tabular-nums ${
+                          realized >= 0 ? "text-emerald-700" : "text-red-700"
+                        }`}
+                      >
+                        {formatCents(realized)}
+                      </td>
+                      <td
+                        className={`py-2 tabular-nums ${
+                          projection >= 0 ? "text-muted" : "text-red-700"
+                        }`}
+                      >
+                        {formatCents(projection)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid gap-5 lg:grid-cols-[0.95fr_1.05fr]">
         <div className="space-y-4">

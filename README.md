@@ -107,7 +107,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 47 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 48 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -124,11 +124,12 @@ Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/re
 
 - **Financeiro** (`/financeiro`): contas a pagar e a receber com vencimento, valor, categoria, fazenda e centro de custo; resumo local de **a pagar**, **a receber**, **vencido** e **saldo liquidado**.
 - **Caixa e bancos**: contas com saldo inicial; a liquidação vincula a conta de caixa e muda o status para paga no aparelho.
+- **Fluxo de caixa**: saldo em caixa, realizado do mês e projeção de 30 dias, com tabela mensal separando entradas/saídas realizadas e títulos em aberto.
 - **Centros de custo** por organização, fazenda ou atividade, prontos para custo/ha e custo/@.
 - **Offline completo**: contas, centros e títulos entram na outbox e sincronizam por `change_log`; o papel `finance` participa da escrita.
 - Migrations `0007_finance.sql` (schema + RLS) e `0008_finance_change_feed.sql` (change feed e recuperação de linhas).
 
-Próximo: fluxo de caixa projetado, importação OFX e custo por hectare/arroba sobre os centros de custo.
+Próximo: importação OFX e custo por hectare/arroba sobre os centros de custo.
 
 ## Documentação
 
