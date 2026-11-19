@@ -2,7 +2,7 @@
 
 Gestão de fazenda **mista** (agricultura + pecuária) para o produtor brasileiro. Web (PWA), **offline-first**, multi-tenant.
 
-> **Status:** R0, R1 e R2 funcionais · R3 iniciado (financeiro).
+> **Status:** R0, R1, R2 e R3 funcionais · próximo: R4 (dashboards e relatórios).
 > Nome de trabalho — identidade visual ainda não definida.
 
 ## O produto em uma frase
@@ -107,7 +107,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 54 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 55 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -129,10 +129,11 @@ Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/re
 - **Custo por hectare** (`/custos`): rateio pelo centro de custo do talhão, estrutura da fazenda separada, custos de lote fora do custo/ha e **origem de cada número** com os lançamentos que compõem o valor. Número incompleto é explícito, nunca R$ 0 silencioso.
 - **Custo por arroba** (`/custos`): peso vivo mais recente por animal, **rendimento de carcaça por categoria** (parâmetro ajustável, com sugestão de 50%), arrobas produzidas e custo por arroba do lote, com origem nos lançamentos.
 - **Conciliação bancária** (`/financeiro/conciliacao`): importa extrato **OFX**, deduplica pelo FITID, mostra entradas/saídas e concilia com títulos em aberto — a conciliação baixa o título e atualiza o fluxo de caixa; também permite ignorar lançamentos.
+- **Margem** (`/margem`): receita menos custo por **safra, lote e atividade**, com percentual, lançamentos fora da visão separados e origem de cada número.
 - **Offline completo**: contas, centros, títulos, rendimentos e lançamentos bancários entram na outbox e sincronizam por `change_log`; o papel `finance` participa da escrita.
-- Migrations `0007_finance.sql` (schema + RLS), `0008_finance_change_feed.sql` (change feed e recuperação de linhas), `0009_cost_allocation.sql` (talhão/lote no centro de custo), `0010_carcass_yield.sql` (rendimento por categoria) e `0011_bank_reconciliation.sql` (extrato e conciliação).
+- Migrations `0007_finance.sql` (schema + RLS), `0008_finance_change_feed.sql` (change feed e recuperação de linhas), `0009_cost_allocation.sql` (talhão/lote no centro de custo), `0010_carcass_yield.sql` (rendimento por categoria), `0011_bank_reconciliation.sql` (extrato e conciliação) e `0012_cost_season.sql` (safra no centro de custo).
 
-Próximo: margem por safra, lote e atividade para fechar o R3.
+R3 fechado: financeiro, custo por hectare, custo por arroba, conciliação OFX e margem. Próximo: R4 — dashboards, relatórios e alertas.
 
 ## Documentação
 

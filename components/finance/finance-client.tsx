@@ -119,6 +119,7 @@ export function FinanceClient({ canManage }: { canManage: boolean }) {
   const [centerFarmId, setCenterFarmId] = useState("");
   const [centerFieldId, setCenterFieldId] = useState("");
   const [centerLotId, setCenterLotId] = useState("");
+  const [centerSeason, setCenterSeason] = useState("");
   const [centerKind, setCenterKind] = useState<
     "general" | "field" | "lot" | "activity"
   >("general");
@@ -324,11 +325,13 @@ export function FinanceClient({ canManage }: { canManage: boolean }) {
         farmId: centerFarmId || null,
         fieldId: centerFieldId || null,
         lotId: centerLotId || null,
+        seasonLabel: centerSeason || null,
         kind: centerKind,
       });
       setCenterName("");
       setCenterFieldId("");
       setCenterLotId("");
+      setCenterSeason("");
       setCenterMessage("Centro de custo criado neste aparelho.");
       await load();
     } catch {
@@ -784,6 +787,20 @@ export function FinanceClient({ canManage }: { canManage: boolean }) {
                         </Select>
                       </Field>
                     </div>
+
+                    <Field
+                      label="Safra"
+                      htmlFor="centerSeason"
+                      hint="Opcional. Agrupa a margem por safra."
+                    >
+                      <Input
+                        id="centerSeason"
+                        value={centerSeason}
+                        onChange={(event) => setCenterSeason(event.target.value)}
+                        placeholder="Ex.: Soja 25/26"
+                        maxLength={120}
+                      />
+                    </Field>
 
                     <Field label="Tipo" htmlFor="centerKind" required>
                       <Select

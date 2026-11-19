@@ -235,6 +235,7 @@ const costCenterPayloadSchema = z.object({
   farm_id: z.string().uuid().nullish(),
   field_id: z.string().uuid().nullish(),
   lot_id: z.string().uuid().nullish(),
+  season_label: z.string().trim().max(120).nullish(),
   kind: z.enum(["general", "field", "lot", "activity"]).default("general"),
 });
 
@@ -1868,6 +1869,7 @@ async function insertCostCenter(
         farmId: payload.farm_id ?? null,
         fieldId: payload.field_id ?? null,
         lotId: payload.lot_id ?? null,
+        seasonLabel: payload.season_label ?? null,
         name: payload.name,
         kind: payload.kind,
       })

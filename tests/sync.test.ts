@@ -923,6 +923,7 @@ test("push registra financeiro e liquida conta", async () => {
         name: "Lavoura 25/26",
         farm_id: F1,
         field_id: "00000000-0000-4000-8000-000000001001",
+        season_label: "Soja 25/26",
         kind: "field",
       },
     },
@@ -973,6 +974,10 @@ test("push registra financeiro e liquida conta", async () => {
   assert.equal(
     (centerRow.row as Record<string, unknown>).field_id,
     "00000000-0000-4000-8000-000000001001",
+  );
+  assert.equal(
+    (centerRow.row as Record<string, unknown>).season_label,
+    "Soja 25/26",
   );
 
   const latest = [...page.changes]

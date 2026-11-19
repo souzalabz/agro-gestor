@@ -9,6 +9,11 @@ import {
   unallocatedCostCents,
 } from "../lib/costs";
 import {
+  marginByActivity,
+  marginByLot,
+  marginBySeason,
+} from "../lib/margin";
+import {
   cashFlowByMonth,
   cashPosition,
   formatCents,
@@ -377,6 +382,7 @@ test("custos: rateia por talhão e separa estrutura e lote", () => {
       farm_id: "farm1",
       field_id: "fieldA",
       lot_id: null,
+      season_label: null,
       kind: "field",
     },
     {
@@ -385,6 +391,7 @@ test("custos: rateia por talhão e separa estrutura e lote", () => {
       farm_id: "farm1",
       field_id: "fieldB",
       lot_id: null,
+      season_label: null,
       kind: "field",
     },
     {
@@ -393,6 +400,7 @@ test("custos: rateia por talhão e separa estrutura e lote", () => {
       farm_id: "farm1",
       field_id: null,
       lot_id: null,
+      season_label: null,
       kind: "general",
     },
     {
@@ -401,6 +409,7 @@ test("custos: rateia por talhão e separa estrutura e lote", () => {
       farm_id: "farm1",
       field_id: null,
       lot_id: "lot1",
+      season_label: null,
       kind: "lot",
     },
     {
@@ -409,6 +418,7 @@ test("custos: rateia por talhão e separa estrutura e lote", () => {
       farm_id: null,
       field_id: null,
       lot_id: null,
+      season_label: null,
       kind: "general",
     },
   ];
@@ -604,6 +614,7 @@ test("custos: converte peso vivo em arrobas e custo por arroba", () => {
       farm_id: "farm1",
       field_id: null,
       lot_id: "lot1",
+      season_label: null,
       kind: "lot",
     },
     {
@@ -612,6 +623,7 @@ test("custos: converte peso vivo em arrobas e custo por arroba", () => {
       farm_id: "farm1",
       field_id: null,
       lot_id: "lot2",
+      season_label: null,
       kind: "lot",
     },
   ];
@@ -711,4 +723,181 @@ test("OFX: lê SGML e XML, datas e valores", () => {
   assert.equal(parseOfxDate("20260230"), null);
   assert.equal(parseOfxAmount("abc"), null);
   assert.equal(parseOfxAmount("0"), null);
+});
+
+test("margem: agrupa por safra, lote e atividade", () => {
+  const centers: LocalCostCenter[] = [
+    {
+      id: "cSeasonA",
+      name: "Soja A",
+      farm_id: null,
+      field_id: null,
+      lot_id: null,
+      season_label: "Soja 25/26",
+      kind: "field",
+    },
+    {
+      id: "cSeasonB",
+      name: "Soja B",
+      farm_id: null,
+      field_id: null,
+      lot_id: null,
+      season_label: "Soja 25/26",
+      kind: "field",
+    },
+    {
+      id: "cMilho",
+      name: "Milho",
+      farm_id: null,
+      field_id: null,
+      lot_id: null,
+      season_label: "Milho 25/26",
+      kind: "field",
+    },
+    {
+      id: "cLot",
+      name: "Engorda",
+      farm_id: null,
+      field_id: null,
+      lot_id: "lot1",
+      season_label: null,
+      kind: "lot",
+    },
+    {
+      id: "cActivity",
+      name: "Pecuária",
+      farm_id: null,
+      field_id: null,
+      lot_id: null,
+      season_label: null,
+      kind: "activity",
+    },
+    {
+      id: "cGeneral",
+      name: "Estrutura",
+      farm_id: null,
+      field_id: null,
+      lot_id: null,
+      season_label: null,
+      kind: "general",
+    },
+  ];
+  const lots: LocalLot[] = [
+    { id: "lot1", farm_id: "farm1", name: "Lote 1" },
+  ];
+
+  const base: LocalFinanceEntry = {
+    id: "base",
+    farm_id: null,
+    cost_center_id: null,
+    account_id: null,
+    kind: "payable",
+    status: "open",
+    description: "Conta",
+    amount_cents: 0,
+    due_date: "2026-11-30",
+    paid_at: null,
+    category: null,
+    notes: null,
+  };
+
+  const entries: LocalFinanceEntry[] = [
+    {
+      ...base,
+      id: "soja-receita",
+      kind: "receivable",
+      cost_center_id: "cSeasonA",
+      amount_cents: 300000,
+    },
+    {
+      ...base,
+      id: "soja-custo-a",
+      cost_center_id: "cSeasonA",
+      amount_cents: 150000,
+    },
+    {
+      ...base,
+      id: "soja-custo-b",
+      cost_center_id: "cSeasonB",
+      amount_cents: 50000,
+    },
+    {
+      ...base,
+      id: "milho-custo",
+      cost_center_id: "cMilho",
+      amount_cents: 40000,
+    },
+    {
+      ...base,
+      id: "lote-receita",
+      kind: "receivable",
+      cost_center_id: "cLot",
+      amount_cents: 100000,
+    },
+    {
+      ...base,
+      id: "lote-custo",
+      cost_center_id: "cLot",
+      amount_cents: 60000,
+    },
+    {
+      ...base,
+      id: "atividade-receita",
+      kind: "receivable",
+      cost_center_id: "cActivity",
+      amount_cents: 80000,
+    },
+    {
+      ...base,
+      id: "atividade-custo",
+      cost_center_id: "cActivity",
+      amount_cents: 30000,
+    },
+    {
+      ...base,
+      id: "geral-custo",
+      cost_center_id: "cGeneral",
+      amount_cents: 10000,
+    },
+    {
+      ...base,
+      id: "sem-centro",
+      kind: "receivable",
+      amount_cents: 50000,
+    },
+  ];
+
+  const season = marginBySeason(centers, entries);
+  const soja = season.rows.find((row) => row.label === "Soja 25/26");
+  const milho = season.rows.find((row) => row.label === "Milho 25/26");
+  assert.ok(soja);
+  assert.ok(milho);
+  assert.equal(soja.revenueCents, 300000);
+  assert.equal(soja.costCents, 200000);
+  assert.equal(soja.marginCents, 100000);
+  assert.equal(soja.marginPercent, 33.3);
+  assert.equal(soja.complete, true);
+  assert.equal(milho.revenueCents, 0);
+  assert.equal(milho.costCents, 40000);
+  assert.equal(milho.marginCents, -40000);
+  assert.equal(milho.marginPercent, null);
+  assert.equal(milho.complete, false);
+  assert.equal(season.unallocated.count, 6);
+  assert.equal(season.unallocated.revenueCents, 230000);
+  assert.equal(season.unallocated.costCents, 100000);
+
+  const lot = marginByLot(centers, lots, entries);
+  assert.equal(lot.rows.length, 1);
+  assert.equal(lot.rows[0].label, "Lote 1");
+  assert.equal(lot.rows[0].marginCents, 40000);
+  assert.equal(lot.rows[0].marginPercent, 40);
+  assert.equal(lot.unallocated.count, 8);
+
+  const activity = marginByActivity(centers, entries);
+  assert.equal(activity.rows.length, 1);
+  assert.equal(activity.rows[0].label, "Pecuária");
+  assert.equal(activity.rows[0].revenueCents, 80000);
+  assert.equal(activity.rows[0].costCents, 30000);
+  assert.equal(activity.rows[0].marginPercent, 62.5);
+  assert.equal(activity.unallocated.count, 8);
 });

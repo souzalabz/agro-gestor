@@ -986,6 +986,7 @@ export async function recordCostCenter(input: {
   farmId?: string | null;
   fieldId?: string | null;
   lotId?: string | null;
+  seasonLabel?: string | null;
   kind?: "general" | "field" | "lot" | "activity";
 }): Promise<string> {
   const db = getOfflineDb();
@@ -995,6 +996,7 @@ export async function recordCostCenter(input: {
   const farmId = input.farmId ?? null;
   const fieldId = input.fieldId ?? null;
   const lotId = input.lotId ?? null;
+  const seasonLabel = input.seasonLabel?.trim() ? input.seasonLabel.trim() : null;
 
   const item: OutboxItem = {
     id: uuidv7(),
@@ -1006,6 +1008,7 @@ export async function recordCostCenter(input: {
       farm_id: farmId,
       field_id: fieldId,
       lot_id: lotId,
+      season_label: seasonLabel,
       kind,
     },
     client_mutation_id: uuidv7(),
@@ -1022,6 +1025,7 @@ export async function recordCostCenter(input: {
       farm_id: farmId,
       field_id: fieldId,
       lot_id: lotId,
+      season_label: seasonLabel,
       kind,
     });
     await db.outbox.add(item);
@@ -1700,6 +1704,7 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
             farm_id: asNullableText(row?.farm_id),
             field_id: asNullableText(row?.field_id),
             lot_id: asNullableText(row?.lot_id),
+            season_label: asNullableText(row?.season_label),
             kind: asText(row?.kind) || "general",
           });
         }

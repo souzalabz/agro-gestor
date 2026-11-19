@@ -151,6 +151,7 @@ export type LocalCostCenter = {
   farm_id: string | null;
   field_id: string | null;
   lot_id: string | null;
+  season_label: string | null;
   kind: string;
 };
 
