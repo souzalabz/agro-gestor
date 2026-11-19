@@ -229,6 +229,18 @@ export type LocalHealthSchedule = {
   notes: string | null;
 };
 
+export type LocalReportSchedule = {
+  id: string;
+  report_key: string;
+  frequency: "weekly" | "monthly";
+  weekday: number | null;
+  day_of_month: number | null;
+  next_run_at: string;
+  last_run_at: string | null;
+  active: boolean;
+  notes: string | null;
+};
+
 export type LocalReproEvent = {
   id: string;
   farm_id: string;
@@ -279,7 +291,10 @@ export type OutboxEntity =
   | "machine"
   | "machine_log"
   | "health_schedule"
-  | "health_schedule_archive";
+  | "health_schedule_archive"
+  | "report_schedule"
+  | "report_schedule_run"
+  | "report_schedule_archive";
 
 export type OutboxItem = {
   seq?: number;
@@ -323,6 +338,7 @@ export class AgroDB extends Dexie {
   machines!: Table<LocalMachine, string>;
   machineLogs!: Table<LocalMachineLog, string>;
   healthSchedules!: Table<LocalHealthSchedule, string>;
+  reportSchedules!: Table<LocalReportSchedule, string>;
   notes!: Table<LocalNote, string>;
   outbox!: Table<OutboxItem, number>;
   meta!: Table<MetaRow, string>;
@@ -544,6 +560,33 @@ export class AgroDB extends Dexie {
       machines: "id, farm_id, name",
       machineLogs: "id, machine_id, occurred_at",
       healthSchedules: "id, farm_id, active",
+    });
+    this.version(13).stores({
+      farms: "id, name",
+      fields: "id, farm_id",
+      pastures: "id, farm_id",
+      notes: "id, farm_id, observed_at, sync_state",
+      outbox: "++seq, client_mutation_id, status",
+      meta: "key",
+      lots: "id, farm_id, name",
+      animals: "id, farm_id, lot_id, tag",
+      weighings: "id, animal_id, measured_at",
+      items: "id, name",
+      warehouses: "id, farm_id, name",
+      stockMovements: "id, item_id, warehouse_id, occurred_at",
+      operations: "id, field_id, farm_id, started_at",
+      healthEvents: "id, animal_id, farm_id, applied_at",
+      reproductionEvents: "id, animal_id, farm_id, occurred_at",
+      harvests: "id, field_id, farm_id, harvested_at",
+      financeAccounts: "id, name",
+      costCenters: "id, name, farm_id",
+      financeEntries: "id, kind, status, due_date, farm_id",
+      carcassYields: "category",
+      bankTransactions: "id, account_id, status, posted_at",
+      machines: "id, farm_id, name",
+      machineLogs: "id, machine_id, occurred_at",
+      healthSchedules: "id, farm_id, active",
+      reportSchedules: "id, active, next_run_at",
     });
   }
 }

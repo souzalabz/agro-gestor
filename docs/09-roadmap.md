@@ -90,12 +90,14 @@ Saída: produtor confere o custo do mês com o contador sem retrabalho.
 
 ## 7. R4 — Gestão
 
-> **Em andamento:** painel operacional offline (`/painel`) com alertas de carência, estoque mínimo, pesagem atrasada, contas vencidas, preventiva de máquina, vacinação programada e sincronização; visão por fazenda; **relatórios CSV/PDF** (`/relatorios`); **frota** (`/frota`); e **vacinação programada** (`/sanidade`). Falta apenas relatórios agendados para fechar o R4.
+> **Entregue:** painel operacional offline (`/painel`), alertas de carência, estoque, pesagem, contas, máquina e vacinação; relatórios CSV/PDF (`/relatorios`); agenda de relatórios; frota (`/frota`); vacinação programada (`/sanidade`); custos e margem por safra/lote/atividade.
 
 - Dashboards por fazenda e por atividade.
 - Relatórios exportáveis (PDF/Excel) e agendados.
 - Alertas: vacinação, carência, estoque mínimo, manutenção, sincronização parada.
 - Frota: horímetro, plano preventivo, ordem de serviço, combustível, custo/hora.
+
+Saída: decisão semanal com dado confiável, sem planilha paralela.
 
 Saída: dono acessa semanalmente para decidir, não só para conferir.
 

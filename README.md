@@ -2,7 +2,7 @@
 
 Gestão de fazenda **mista** (agricultura + pecuária) para o produtor brasileiro. Web (PWA), **offline-first**, multi-tenant.
 
-> **Status:** R0, R1, R2 e R3 funcionais · R4 iniciado (painel operacional e alertas).
+> **Status:** R0, R1, R2, R3 e R4 funcionais · próximo: R5 (SaaS comercial).
 > Nome de trabalho — identidade visual ainda não definida.
 
 ## O produto em uma frase
@@ -107,7 +107,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 63 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 65 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -144,9 +144,10 @@ R3 fechado: financeiro, custo por hectare, custo por arroba, conciliação OFX e
 - **Frota** (`/frota`): máquinas e implementos com horímetro, intervalo de preventiva, apontamentos de combustível/manutenção e **custo por hora**, com histórico e alerta de preventiva vencida no painel.
 - **Vacinação programada** (`/sanidade`): planos por fazenda, lote ou animal, com intervalo em dias; o próximo vencimento vem do último evento sanitário com o mesmo produto no alvo e alimenta o alerta do painel.
 - **Relatórios** (`/relatorios`): rebanho, estoque, financeiro, colheita, sanidade e custo por talhão com prévia, **CSV para Excel** e **impressão/PDF** gerados no aparelho.
-- Migrations `0013_fleet.sql` (frota) e `0014_health_schedule.sql` (vacinação programada).
+- **Relatórios agendados**: agenda semanal ou mensal, aviso no painel e avanço automático da próxima geração ao marcar como gerado.
+- Migrations `0013_fleet.sql` (frota), `0014_health_schedule.sql` (vacinação programada) e `0015_report_schedule.sql` (agenda de relatórios).
 
-Próximo: relatórios agendados para fechar o R4.
+R4 fechado: painel, alertas, relatórios, frota e vacinação programada. Próximo: R5 — planos, billing e onboarding comercial.
 
 ## Documentação
 

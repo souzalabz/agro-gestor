@@ -13,6 +13,7 @@ import {
   type ReproKind,
 } from "./db";
 import { uuidv7 } from "../uuid";
+import { advanceReportDate, localDateOnly } from "../report-schedule";
 
 export type SyncSnapshot = {
   pending: number;
@@ -64,6 +65,7 @@ type BootstrapPayload = {
   machines?: Row[];
   machine_logs?: Row[];
   health_schedules?: Row[];
+  report_schedules?: Row[];
 };
 
 type Row = Record<string, unknown>;
@@ -1540,6 +1542,117 @@ export async function archiveHealthSchedule(
   void syncNow();
 }
 
+export async function recordReportSchedule(input: {
+  reportKey: string;
+  frequency: "weekly" | "monthly";
+  weekday?: number | null;
+  dayOfMonth?: number | null;
+  nextRunAt: string;
+  notes?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const notes = input.notes?.trim() ? input.notes.trim() : null;
+  const weekday = input.weekday ?? null;
+  const dayOfMonth = input.dayOfMonth ?? null;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "report_schedule",
+    op: "insert",
+    payload: {
+      id,
+      report_key: input.reportKey,
+      frequency: input.frequency,
+      weekday,
+      day_of_month: dayOfMonth,
+      next_run_at: input.nextRunAt,
+      ...(notes ? { notes } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.reportSchedules, db.outbox, async () => {
+    await db.reportSchedules.put({
+      id,
+      report_key: input.reportKey,
+      frequency: input.frequency,
+      weekday,
+      day_of_month: dayOfMonth,
+      next_run_at: input.nextRunAt,
+      last_run_at: null,
+      active: true,
+      notes,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+export async function runReportSchedule(scheduleId: string): Promise<void> {
+  const db = getOfflineDb();
+  const schedule = await db.reportSchedules.get(scheduleId);
+  if (!schedule) return;
+
+  const today = localDateOnly();
+  const nextRunAt = advanceReportDate(
+    schedule.frequency,
+    schedule.weekday,
+    schedule.day_of_month,
+    today,
+  );
+
+  await db.transaction("rw", db.reportSchedules, db.outbox, async () => {
+    await db.reportSchedules.put({
+      ...schedule,
+      last_run_at: today,
+      next_run_at: nextRunAt,
+    });
+    await db.outbox.add({
+      id: uuidv7(),
+      entity: "report_schedule_run",
+      op: "insert",
+      payload: { schedule_id: scheduleId },
+      client_mutation_id: uuidv7(),
+      status: "pending",
+      attempts: 0,
+      last_error: null,
+      created_at: Date.now(),
+    });
+  });
+
+  void syncNow();
+}
+
+export async function archiveReportSchedule(scheduleId: string): Promise<void> {
+  const db = getOfflineDb();
+  const schedule = await db.reportSchedules.get(scheduleId);
+  if (!schedule) return;
+
+  await db.transaction("rw", db.reportSchedules, db.outbox, async () => {
+    await db.reportSchedules.put({ ...schedule, active: false });
+    await db.outbox.add({
+      id: uuidv7(),
+      entity: "report_schedule_archive",
+      op: "insert",
+      payload: { schedule_id: scheduleId },
+      client_mutation_id: uuidv7(),
+      status: "pending",
+      attempts: 0,
+      last_error: null,
+      created_at: Date.now(),
+    });
+  });
+
+  void syncNow();
+}
+
 async function flushPush(db: AgroDB): Promise<void> {
   const all = await db.outbox.toArray();
   const batch = all
@@ -2051,6 +2164,30 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
           });
         }
         break;
+      case "report_schedule":
+        if (deleted) {
+          await db.reportSchedules.delete(change.id);
+        } else {
+          await db.reportSchedules.put({
+            id: change.id,
+            report_key: asText(row?.report_key),
+            frequency:
+              row?.frequency === "monthly" ? "monthly" : "weekly",
+            weekday:
+              row?.weekday === null || row?.weekday === undefined
+                ? null
+                : Number(row.weekday),
+            day_of_month:
+              row?.day_of_month === null || row?.day_of_month === undefined
+                ? null
+                : Number(row.day_of_month),
+            next_run_at: asText(row?.next_run_at),
+            last_run_at: asNullableText(row?.last_run_at),
+            active: row?.active !== false,
+            notes: asNullableText(row?.notes),
+          });
+        }
+        break;
       default:
         break;
     }
@@ -2124,6 +2261,7 @@ async function bootstrapLocalData(): Promise<boolean> {
   add("machine", payload.machines);
   add("machine_log", payload.machine_logs);
   add("health_schedule", payload.health_schedules);
+  add("report_schedule", payload.report_schedules);
 
   await applyChanges(db, changes);
 
@@ -2245,6 +2383,7 @@ export async function clearOfflineData(): Promise<void> {
       db.machines.clear(),
       db.machineLogs.clear(),
       db.healthSchedules.clear(),
+      db.reportSchedules.clear(),
       db.notes.clear(),
       db.outbox.clear(),
       db.meta.clear(),
@@ -2278,6 +2417,7 @@ export async function resetLocalData(): Promise<SyncSnapshot> {
     db.machines.clear(),
     db.machineLogs.clear(),
     db.healthSchedules.clear(),
+    db.reportSchedules.clear(),
     db.notes.clear(),
   ]);
   await db.meta.put({ key: "lastSeq", value: "0" });

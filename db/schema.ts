@@ -804,6 +804,28 @@ export const healthSchedule = pgTable("health_schedule", {
     .defaultNow(),
 });
 
+export const reportSchedule = pgTable("report_schedule", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  reportKey: text("report_key").notNull(),
+  frequency: text("frequency").notNull().default("weekly"),
+  weekday: integer("weekday"),
+  dayOfMonth: integer("day_of_month"),
+  nextRunAt: date("next_run_at").notNull(),
+  lastRunAt: date("last_run_at"),
+  active: boolean("active").notNull().default(true),
+  notes: text("notes"),
+  deviceId: uuid("device_id"),
+  createdBy: uuid("created_by"),
+  clientMutationId: uuid("client_mutation_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export const financeEntry = pgTable("finance_entry", {
   id: uuid("id").primaryKey(),
   orgId: uuid("org_id").notNull(),

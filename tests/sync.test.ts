@@ -1358,6 +1358,96 @@ test("plano de vacinação sincroniza e pode ser desativado", async () => {
   );
 });
 
+test("relatório agendado sincroniza, avança e desativa", async () => {
+  const scheduleId = "00000000-0000-4000-8000-000000009201";
+  const mutation: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000009202",
+    entity: "report_schedule",
+    op: "insert",
+    payload: {
+      id: scheduleId,
+      report_key: "finance",
+      frequency: "weekly",
+      weekday: 1,
+      next_run_at: "2026-11-23",
+    },
+  };
+
+  const created = await pushMutations(U1, O1, [mutation]);
+  assert.equal(created[0].status, "applied");
+
+  const retry = await pushMutations(U1, O1, [mutation]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const denied = await pushMutations(U3, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000009203",
+      entity: "report_schedule",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000009204",
+        report_key: "finance",
+        frequency: "weekly",
+        weekday: 1,
+        next_run_at: "2026-11-23",
+      },
+    },
+  ]);
+  assert.equal(denied[0].status, "rejected");
+  assert.equal(denied[0].code, "FORBIDDEN");
+
+  const ran = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000009205",
+      entity: "report_schedule_run",
+      op: "insert",
+      payload: { schedule_id: scheduleId },
+    },
+  ]);
+  assert.equal(ran[0].status, "applied");
+
+  const page = await pullChanges(U1, O1, 0, null, 2000);
+  const latest = [...page.changes]
+    .reverse()
+    .find(
+      (change) =>
+        change.table === "report_schedule" && change.id === scheduleId,
+    );
+  assert.ok(latest);
+  const row = latest.row as Record<string, unknown>;
+  assert.ok(row.last_run_at);
+  assert.ok(String(row.next_run_at) > String(row.last_run_at));
+  assert.equal(row.active, true);
+
+  const archived = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000009206",
+      entity: "report_schedule_archive",
+      op: "insert",
+      payload: { schedule_id: scheduleId },
+    },
+  ]);
+  assert.equal(archived[0].status, "applied");
+
+  const after = await pullChanges(U1, O1, 0, null, 2000);
+  const latestAfter = [...after.changes]
+    .reverse()
+    .find(
+      (change) =>
+        change.table === "report_schedule" && change.id === scheduleId,
+    );
+  assert.ok(latestAfter);
+  assert.equal(
+    (latestAfter.row as Record<string, unknown>).active,
+    false,
+  );
+
+  const pkg = await bootstrapPackage(U1, O1);
+  assert.ok(
+    pkg.report_schedules.some((item) => item.id === scheduleId),
+  );
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

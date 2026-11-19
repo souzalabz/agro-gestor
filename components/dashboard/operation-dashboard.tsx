@@ -23,6 +23,7 @@ import {
 import { fleetSummary } from "@/lib/fleet";
 import { formatCents, summarizeFinance } from "@/lib/finance";
 import { formatArea, formatDate, relativeTime } from "@/lib/format";
+import { dueReportSchedules } from "@/lib/report-schedule";
 import { dueVaccinations } from "@/lib/vaccination";
 import {
   getOfflineDb,
@@ -37,6 +38,7 @@ import {
   type LocalLot,
   type LocalMachine,
   type LocalMachineLog,
+  type LocalReportSchedule,
   type LocalStockMovement,
   type LocalWeighing,
 } from "@/lib/offline/db";
@@ -60,6 +62,7 @@ type DashboardData = {
   entries: LocalFinanceEntry[];
   machines: LocalMachine[];
   machineLogs: LocalMachineLog[];
+  reportSchedules: LocalReportSchedule[];
   snapshot: SyncSnapshot;
 };
 
@@ -95,6 +98,7 @@ export function OperationDashboard() {
       entries,
       machines,
       machineLogs,
+      reportSchedules,
       snapshot,
     ] = await Promise.all([
       db.farms.orderBy("name").toArray(),
@@ -110,6 +114,7 @@ export function OperationDashboard() {
       db.financeEntries.toArray(),
       db.machines.orderBy("name").toArray(),
       db.machineLogs.toArray(),
+      db.reportSchedules.toArray(),
       getSyncSnapshot(),
     ]);
 
@@ -127,6 +132,7 @@ export function OperationDashboard() {
       entries,
       machines,
       machineLogs,
+      reportSchedules,
       snapshot,
     });
   }, []);
@@ -171,6 +177,7 @@ export function OperationDashboard() {
     const overdueVaccinations = vaccinations.filter(
       (status) => status.overdue,
     );
+    const reportSchedules = dueReportSchedules(data.reportSchedules);
     const overdueCount = data.entries.filter(
       (entry) => entry.status === "open" && entry.due_date < today(),
     ).length;
@@ -291,6 +298,18 @@ export function OperationDashboard() {
       });
     }
 
+    if (reportSchedules.length > 0) {
+      alerts.push({
+        key: "report-schedules",
+        tone: "info",
+        title: `${reportSchedules.length} relatório(s) agendado(s) para gerar`,
+        detail: `Próximo: ${formatDate(
+          `${reportSchedules[0].next_run_at}T12:00:00`,
+        )}.`,
+        href: "/relatorios",
+      });
+    }
+
     const areaHa = data.fields.reduce(
       (total, field) => total + (Number(field.area_ha) || 0),
       0,
@@ -344,6 +363,7 @@ export function OperationDashboard() {
       finance,
       fleet,
       vaccinations,
+      reportSchedules,
       overdueCount,
       alerts,
       areaHa,

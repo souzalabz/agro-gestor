@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 import { asUser, getDb, type Db } from "@/db/pg";
 import { ServiceError } from "@/lib/form";
+import { advanceReportDate, localDateOnly } from "@/lib/report-schedule";
 import {
   animal,
   bankTransaction,
@@ -34,6 +35,7 @@ import {
   machineLog,
   membership,
   reproductionEvent,
+  reportSchedule,
   stockMovement,
   syncConflict,
   warehouse,
@@ -331,6 +333,20 @@ const healthScheduleArchiveSchema = z.object({
   schedule_id: z.string().uuid(),
 });
 
+const reportSchedulePayloadSchema = z.object({
+  id: z.string().uuid(),
+  report_key: z.string().trim().min(1).max(40),
+  frequency: z.enum(["weekly", "monthly"]),
+  weekday: z.coerce.number().int().min(0).max(6).nullish(),
+  day_of_month: z.coerce.number().int().min(1).max(28).nullish(),
+  next_run_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida."),
+  notes: z.string().max(1000).nullish(),
+});
+
+const reportScheduleRunSchema = z.object({
+  schedule_id: z.string().uuid(),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
   entity: z.enum([
@@ -362,6 +378,9 @@ export const mutationSchema = z.object({
     "machine_log",
     "health_schedule",
     "health_schedule_archive",
+    "report_schedule",
+    "report_schedule_run",
+    "report_schedule_archive",
   ]),
   op: z.literal("insert"),
   payload: z.unknown(),
@@ -411,6 +430,7 @@ export type BootstrapPackage = {
   machines: Row[];
   machine_logs: Row[];
   health_schedules: Row[];
+  report_schedules: Row[];
 };
 
 /**
@@ -530,6 +550,7 @@ export async function bootstrapPackage(
       machines,
       machineLogs,
       healthSchedules,
+      reportSchedules,
     ] = await Promise.all([
       rowsOf(
         db,
@@ -603,6 +624,12 @@ export async function bootstrapPackage(
             where org_id = ${orgId}
             order by first_due_at`,
       ),
+      rowsOf(
+        db,
+        sql`select * from report_schedule
+            where org_id = ${orgId}
+            order by next_run_at`,
+      ),
     ]);
 
     const complete =
@@ -673,6 +700,7 @@ export async function bootstrapPackage(
       machines,
       machine_logs: machineLogs,
       health_schedules: healthSchedules,
+      report_schedules: reportSchedules,
     };
   });
 }
@@ -2544,6 +2572,171 @@ async function archiveHealthSchedule(
   return result;
 }
 
+async function insertReportSchedule(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = reportSchedulePayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  if (
+    (payload.frequency === "weekly" && payload.weekday === null) ||
+    (payload.frequency === "weekly" && payload.weekday === undefined) ||
+    (payload.frequency === "monthly" && payload.day_of_month === null) ||
+    (payload.frequency === "monthly" && payload.day_of_month === undefined)
+  ) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(reportSchedule)
+      .values({
+        id: payload.id,
+        orgId,
+        reportKey: payload.report_key,
+        frequency: payload.frequency,
+        weekday: payload.weekday ?? null,
+        dayOfMonth: payload.day_of_month ?? null,
+        nextRunAt: payload.next_run_at,
+        notes: payload.notes ?? null,
+        deviceId,
+        clientMutationId: mutation.client_mutation_id,
+      })
+      .onConflictDoNothing({
+        target: [reportSchedule.orgId, reportSchedule.clientMutationId],
+      })
+      .returning({ id: reportSchedule.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function runReportSchedule(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = reportScheduleRunSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const remembered = await readRemembered(orgId, mutation.client_mutation_id);
+  if (remembered) return remembered;
+
+  const result = await asUser(userId, async (db) => {
+    const rows = await rowsOf(
+      db,
+      sql`select id, frequency, weekday, day_of_month, active
+          from report_schedule
+          where id = ${payload.schedule_id} and org_id = ${orgId}
+          for update`,
+    );
+    const schedule = rows[0];
+    if (!schedule) {
+      return rejected(mutation.client_mutation_id, "NOT_FOUND");
+    }
+    if (schedule.active === false) {
+      return rejected(mutation.client_mutation_id, "CONFLICT");
+    }
+
+    const today = localDateOnly();
+    const nextRunAt = advanceReportDate(
+      schedule.frequency === "monthly" ? "monthly" : "weekly",
+      schedule.weekday === null || schedule.weekday === undefined
+        ? null
+        : Number(schedule.weekday),
+      schedule.day_of_month === null || schedule.day_of_month === undefined
+        ? null
+        : Number(schedule.day_of_month),
+      today,
+    );
+
+    await db
+      .update(reportSchedule)
+      .set({
+        lastRunAt: today,
+        nextRunAt,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(reportSchedule.id, payload.schedule_id),
+          eq(reportSchedule.orgId, orgId),
+        ),
+      );
+
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "applied" as const,
+      id: payload.schedule_id,
+    };
+  });
+
+  if (result.status === "applied") {
+    await rememberMutation(orgId, mutation, 200, result);
+  }
+  return result;
+}
+
+async function archiveReportSchedule(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = reportScheduleRunSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const remembered = await readRemembered(orgId, mutation.client_mutation_id);
+  if (remembered) return remembered;
+
+  const updated = await asUser(userId, (db) =>
+    db
+      .update(reportSchedule)
+      .set({ active: false, updatedAt: new Date() })
+      .where(
+        and(
+          eq(reportSchedule.id, payload.schedule_id),
+          eq(reportSchedule.orgId, orgId),
+        ),
+      )
+      .returning({ id: reportSchedule.id }),
+  );
+
+  if (updated.length === 0) {
+    return rejected(mutation.client_mutation_id, "NOT_FOUND");
+  }
+
+  const result: PushItemResult = {
+    client_mutation_id: mutation.client_mutation_id,
+    status: "applied",
+    id: payload.schedule_id,
+  };
+  await rememberMutation(orgId, mutation, 200, result);
+  return result;
+}
+
 async function dispatchMutation(
   userId: string,
   orgId: string,
@@ -2607,6 +2800,12 @@ async function dispatchMutation(
       return insertHealthSchedule(userId, orgId, mutation, deviceId);
     case "health_schedule_archive":
       return archiveHealthSchedule(userId, orgId, mutation);
+    case "report_schedule":
+      return insertReportSchedule(userId, orgId, mutation, deviceId);
+    case "report_schedule_run":
+      return runReportSchedule(userId, orgId, mutation);
+    case "report_schedule_archive":
+      return archiveReportSchedule(userId, orgId, mutation);
   }
 }
 

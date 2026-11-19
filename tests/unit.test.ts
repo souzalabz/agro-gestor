@@ -20,6 +20,11 @@ import {
   vaccinationStatuses,
 } from "../lib/vaccination";
 import {
+  advanceReportDate,
+  dueReportSchedules,
+  reportScheduleDue,
+} from "../lib/report-schedule";
+import {
   marginByActivity,
   marginByLot,
   marginBySeason,
@@ -55,6 +60,7 @@ import type {
   LocalLot,
   LocalMachine,
   LocalMachineLog,
+  LocalReportSchedule,
   LocalStockMovement,
   LocalWeighing,
 } from "../lib/offline/db";
@@ -1282,5 +1288,55 @@ test("vacinação: próximo vencimento a partir do último evento", () => {
     dueVaccinations(schedules, events, animals, { now, windowDays: 30 })
       .length,
     3,
+  );
+});
+
+test("relatórios agendados: avança semanal/mensal e detecta vencimento", () => {
+  assert.equal(
+    advanceReportDate("weekly", 1, null, "2026-11-19"),
+    "2026-11-23",
+  );
+  assert.equal(
+    advanceReportDate("weekly", 4, null, "2026-11-19"),
+    "2026-11-26",
+  );
+  assert.equal(
+    advanceReportDate("monthly", null, 5, "2026-11-19"),
+    "2026-12-05",
+  );
+  assert.equal(
+    advanceReportDate("monthly", null, 31, "2026-11-19"),
+    "2026-12-31",
+  );
+
+  const base: LocalReportSchedule = {
+    id: "r1",
+    report_key: "finance",
+    frequency: "monthly",
+    weekday: null,
+    day_of_month: 19,
+    next_run_at: "2026-11-19",
+    last_run_at: null,
+    active: true,
+    notes: null,
+  };
+  assert.equal(reportScheduleDue(base, "2026-11-19"), true);
+  assert.equal(reportScheduleDue(base, "2026-11-18"), false);
+  assert.equal(
+    reportScheduleDue({ ...base, active: false }, "2026-11-19"),
+    false,
+  );
+
+  const due = dueReportSchedules(
+    [
+      base,
+      { ...base, id: "r2", next_run_at: "2026-11-20" },
+      { ...base, id: "r3", next_run_at: "2026-11-17" },
+    ],
+    "2026-11-19",
+  );
+  assert.deepEqual(
+    due.map((schedule) => schedule.id),
+    ["r3", "r1"],
   );
 });
