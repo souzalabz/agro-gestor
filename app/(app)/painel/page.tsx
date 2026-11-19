@@ -10,6 +10,7 @@ import {
 import { PageHeader, StatCard } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { buttonClass } from "@/components/ui/button";
+import { OperationDashboard } from "@/components/dashboard/operation-dashboard";
 import { requireSession } from "@/lib/auth";
 import { formatArea, relativeTime, sumArea } from "@/lib/format";
 import { isPrivileged } from "@/lib/rbac";
@@ -96,6 +97,8 @@ export default async function DashboardPage() {
           hint={team.length <= 1 ? "só você por enquanto" : "pessoas ativas"}
         />
       </div>
+
+      <OperationDashboard />
 
       <div className="mt-6 grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
         <Card>

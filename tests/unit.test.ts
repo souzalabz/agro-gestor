@@ -9,6 +9,12 @@ import {
   unallocatedCostCents,
 } from "../lib/costs";
 import {
+  activeWithdrawals,
+  seasonSummaries,
+  staleWeighingAnimals,
+  stockAlerts,
+} from "../lib/dashboard";
+import {
   marginByActivity,
   marginByLot,
   marginBySeason,
@@ -37,7 +43,11 @@ import type {
   LocalField,
   LocalFinanceAccount,
   LocalFinanceEntry,
+  LocalHarvest,
+  LocalHealthEvent,
+  LocalItem,
   LocalLot,
+  LocalStockMovement,
   LocalWeighing,
 } from "../lib/offline/db";
 import { productivityScHa, toSacas } from "../lib/harvest";
@@ -900,4 +910,188 @@ test("margem: agrupa por safra, lote e atividade", () => {
   assert.equal(activity.rows[0].costCents, 30000);
   assert.equal(activity.rows[0].marginPercent, 62.5);
   assert.equal(activity.unallocated.count, 8);
+});
+
+test("painel: estoque mínimo, carência e pesagem atrasada", () => {
+  const items: LocalItem[] = [
+    {
+      id: "itemA",
+      name: "Ureia",
+      unit: "kg",
+      kind: "input",
+      min_stock: "10",
+    },
+    {
+      id: "itemB",
+      name: "Sal mineral",
+      unit: "kg",
+      kind: "input",
+      min_stock: "5",
+    },
+    {
+      id: "itemC",
+      name: "Sem mínimo",
+      unit: "un",
+      kind: "input",
+      min_stock: null,
+    },
+  ];
+  const baseMovement: LocalStockMovement = {
+    id: "m",
+    farm_id: "farm1",
+    warehouse_id: "w1",
+    item_id: "itemA",
+    kind: "in",
+    quantity: "0",
+    occurred_at: "2026-11-01T12:00:00.000Z",
+    reason: null,
+    unit_cost_cents: null,
+  };
+  const movements: LocalStockMovement[] = [
+    { ...baseMovement, id: "m1", item_id: "itemA", quantity: "8" },
+    { ...baseMovement, id: "m2", item_id: "itemA", kind: "out", quantity: "2" },
+    { ...baseMovement, id: "m3", item_id: "itemB", quantity: "5" },
+    {
+      ...baseMovement,
+      id: "m4",
+      item_id: "itemB",
+      kind: "transfer_out",
+      quantity: "1",
+    },
+    {
+      ...baseMovement,
+      id: "m5",
+      item_id: "itemB",
+      kind: "transfer_in",
+      quantity: "1",
+    },
+  ];
+
+  const alerts = stockAlerts(items, movements);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].itemId, "itemA");
+  assert.equal(alerts[0].balance, 6);
+  assert.equal(alerts[0].minStock, 10);
+
+  const lots: LocalLot[] = [{ id: "lot1", farm_id: "farm1", name: "Lote 1" }];
+  const animals: LocalAnimal[] = [
+    {
+      id: "a1",
+      farm_id: "farm1",
+      lot_id: "lot1",
+      tag: "A1",
+      sex: "female",
+      category: "cow",
+      birth_date: null,
+      status: "active",
+      row_version: 1,
+    },
+    {
+      id: "a2",
+      farm_id: "farm1",
+      lot_id: "lot1",
+      tag: "A2",
+      sex: "female",
+      category: "cow",
+      birth_date: null,
+      status: "active",
+      row_version: 1,
+    },
+    {
+      id: "a3",
+      farm_id: "farm1",
+      lot_id: "lot1",
+      tag: "A3",
+      sex: "female",
+      category: "cow",
+      birth_date: null,
+      status: "active",
+      row_version: 1,
+    },
+  ];
+  const now = new Date("2026-11-19T12:00:00.000Z").getTime();
+  const events: LocalHealthEvent[] = [
+    {
+      id: "h1",
+      farm_id: "farm1",
+      animal_id: "a1",
+      lot_id: null,
+      kind: "treatment",
+      product: "Antibiótico",
+      dose: null,
+      applied_at: "2026-11-17T12:00:00.000Z",
+      withdrawal_days: 5,
+      notes: null,
+    },
+    {
+      id: "h2",
+      farm_id: "farm1",
+      animal_id: "a2",
+      lot_id: null,
+      kind: "vaccination",
+      product: "Vacina",
+      dose: null,
+      applied_at: "2026-10-01T12:00:00.000Z",
+      withdrawal_days: 0,
+      notes: null,
+    },
+  ];
+
+  const withdrawals = activeWithdrawals(events, animals, lots, now);
+  assert.equal(withdrawals.length, 1);
+  assert.equal(withdrawals[0].animalTag, "A1");
+  assert.equal(withdrawals[0].lotName, "Lote 1");
+  assert.equal(withdrawals[0].daysLeft, 3);
+
+  const weighings: LocalWeighing[] = [
+    {
+      id: "w1",
+      farm_id: "farm1",
+      animal_id: "a1",
+      weight_kg: "400",
+      measured_at: "2026-11-10T12:00:00.000Z",
+    },
+    {
+      id: "w2",
+      farm_id: "farm1",
+      animal_id: "a2",
+      weight_kg: "350",
+      measured_at: "2026-07-01T12:00:00.000Z",
+    },
+  ];
+  const stale = staleWeighingAnimals(animals, weighings, 90, now);
+  assert.deepEqual(
+    stale.map((animal) => animal.tag),
+    ["A2", "A3"],
+  );
+
+  const harvests: LocalHarvest[] = [
+    {
+      id: "hv1",
+      farm_id: "farm1",
+      field_id: "field1",
+      season_label: "Soja 25/26",
+      harvested_at: "2026-03-01T12:00:00.000Z",
+      area_ha: "40",
+      quantity: "1200",
+      unit: "sc",
+      notes: null,
+    },
+    {
+      id: "hv2",
+      farm_id: "farm1",
+      field_id: "field2",
+      season_label: "Soja 25/26",
+      harvested_at: "2026-03-02T12:00:00.000Z",
+      area_ha: "10",
+      quantity: "300",
+      unit: "sc",
+      notes: null,
+    },
+  ];
+  const seasons = seasonSummaries(harvests);
+  assert.equal(seasons.length, 1);
+  assert.equal(seasons[0].areaHa, 50);
+  assert.equal(seasons[0].sacas, 1500);
+  assert.equal(seasons[0].productivity, 30);
 });

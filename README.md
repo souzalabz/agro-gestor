@@ -2,7 +2,7 @@
 
 Gestão de fazenda **mista** (agricultura + pecuária) para o produtor brasileiro. Web (PWA), **offline-first**, multi-tenant.
 
-> **Status:** R0, R1, R2 e R3 funcionais · próximo: R4 (dashboards e relatórios).
+> **Status:** R0, R1, R2 e R3 funcionais · R4 iniciado (painel operacional e alertas).
 > Nome de trabalho — identidade visual ainda não definida.
 
 ## O produto em uma frase
@@ -107,7 +107,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 55 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 56 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -133,7 +133,16 @@ Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/re
 - **Offline completo**: contas, centros, títulos, rendimentos e lançamentos bancários entram na outbox e sincronizam por `change_log`; o papel `finance` participa da escrita.
 - Migrations `0007_finance.sql` (schema + RLS), `0008_finance_change_feed.sql` (change feed e recuperação de linhas), `0009_cost_allocation.sql` (talhão/lote no centro de custo), `0010_carcass_yield.sql` (rendimento por categoria), `0011_bank_reconciliation.sql` (extrato e conciliação) e `0012_cost_season.sql` (safra no centro de custo).
 
-R3 fechado: financeiro, custo por hectare, custo por arroba, conciliação OFX e margem. Próximo: R4 — dashboards, relatórios e alertas.
+R3 fechado: financeiro, custo por hectare, custo por arroba, conciliação OFX e margem.
+
+## R4 — gestão
+
+- **Painel operacional offline** (`/painel`): rebanho, área, estoque crítico, contas vencidas e última safra calculados no aparelho.
+- **Alertas acionáveis**: carência ativa, estoque abaixo do mínimo, animais sem pesagem há 90 dias, contas vencidas e sincronização parada ou com erro.
+- **Por fazenda**: animais, lotes, área e contagem de alertas; cada alerta leva à tela que resolve.
+- **Última safra**: área, sacas e produtividade em sc/ha direto do diário de colheita.
+
+Próximo: relatórios exportáveis, alertas de vacinação/manutenção e frota.
 
 ## Documentação
 
