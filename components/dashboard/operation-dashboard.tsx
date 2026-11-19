@@ -23,6 +23,7 @@ import {
 import { fleetSummary } from "@/lib/fleet";
 import { formatCents, summarizeFinance } from "@/lib/finance";
 import { formatArea, formatDate, relativeTime } from "@/lib/format";
+import { dueVaccinations } from "@/lib/vaccination";
 import {
   getOfflineDb,
   type LocalAnimal,
@@ -31,6 +32,7 @@ import {
   type LocalFinanceEntry,
   type LocalHarvest,
   type LocalHealthEvent,
+  type LocalHealthSchedule,
   type LocalItem,
   type LocalLot,
   type LocalMachine,
@@ -53,6 +55,7 @@ type DashboardData = {
   items: LocalItem[];
   movements: LocalStockMovement[];
   healthEvents: LocalHealthEvent[];
+  healthSchedules: LocalHealthSchedule[];
   harvests: LocalHarvest[];
   entries: LocalFinanceEntry[];
   machines: LocalMachine[];
@@ -87,6 +90,7 @@ export function OperationDashboard() {
       items,
       movements,
       healthEvents,
+      healthSchedules,
       harvests,
       entries,
       machines,
@@ -101,6 +105,7 @@ export function OperationDashboard() {
       db.items.orderBy("name").toArray(),
       db.stockMovements.toArray(),
       db.healthEvents.toArray(),
+      db.healthSchedules.toArray(),
       db.harvests.toArray(),
       db.financeEntries.toArray(),
       db.machines.orderBy("name").toArray(),
@@ -117,6 +122,7 @@ export function OperationDashboard() {
       items,
       movements,
       healthEvents,
+      healthSchedules,
       harvests,
       entries,
       machines,
@@ -157,6 +163,14 @@ export function OperationDashboard() {
     const seasons = seasonSummaries(data.harvests);
     const finance = summarizeFinance(data.entries);
     const fleet = fleetSummary(data.machines, data.machineLogs);
+    const vaccinations = dueVaccinations(
+      data.healthSchedules,
+      data.healthEvents,
+      data.animals,
+    );
+    const overdueVaccinations = vaccinations.filter(
+      (status) => status.overdue,
+    );
     const overdueCount = data.entries.filter(
       (entry) => entry.status === "open" && entry.due_date < today(),
     ).length;
@@ -248,6 +262,35 @@ export function OperationDashboard() {
       });
     }
 
+    if (overdueVaccinations.length > 0) {
+      alerts.push({
+        key: "vaccination-overdue",
+        tone: "error",
+        title: `${overdueVaccinations.length} vacinação(ões) vencida(s)`,
+        detail:
+          overdueVaccinations
+            .slice(0, 3)
+            .map((status) => status.product)
+            .join(", ") + ".",
+        href: "/sanidade",
+      });
+    } else if (vaccinations.length > 0) {
+      alerts.push({
+        key: "vaccination-soon",
+        tone: "info",
+        title: `${vaccinations.length} vacinação(ões) nos próximos 30 dias`,
+        detail:
+          vaccinations
+            .slice(0, 3)
+            .map(
+              (status) =>
+                `${status.product} em ${formatDate(`${status.nextDueAt}T12:00:00`)}`,
+            )
+            .join(", ") + ".",
+        href: "/sanidade",
+      });
+    }
+
     const areaHa = data.fields.reduce(
       (total, field) => total + (Number(field.area_ha) || 0),
       0,
@@ -270,6 +313,9 @@ export function OperationDashboard() {
       const farmServiceDue = fleet.machines.filter(
         (machine) => machine.farmId === farm.id && machine.serviceDue,
       ).length;
+      const farmVaccinations = vaccinations.filter(
+        (status) => status.farmId === farm.id,
+      ).length;
       const area = fields.reduce(
         (total, field) => total + (Number(field.area_ha) || 0),
         0,
@@ -282,7 +328,10 @@ export function OperationDashboard() {
         fields: fields.length,
         areaHa: area,
         alerts:
-          farmWithdrawals.length + farmStale.length + farmServiceDue,
+          farmWithdrawals.length +
+          farmStale.length +
+          farmServiceDue +
+          farmVaccinations,
       };
     });
 
@@ -294,6 +343,7 @@ export function OperationDashboard() {
       seasons,
       finance,
       fleet,
+      vaccinations,
       overdueCount,
       alerts,
       areaHa,

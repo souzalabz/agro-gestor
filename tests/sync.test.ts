@@ -1289,6 +1289,75 @@ test("importa extrato OFX e concilia título em aberto", async () => {
   );
 });
 
+test("plano de vacinação sincroniza e pode ser desativado", async () => {
+  const scheduleId = "00000000-0000-4000-8000-000000009101";
+  const mutation: SyncMutation = {
+    client_mutation_id: "00000000-0000-4000-8000-000000009102",
+    entity: "health_schedule",
+    op: "insert",
+    payload: {
+      id: scheduleId,
+      farm_id: F1,
+      product: "Vacina Aftosa",
+      interval_days: 365,
+      first_due_at: "2026-12-01",
+    },
+  };
+
+  const created = await pushMutations(U1, O1, [mutation]);
+  assert.equal(created[0].status, "applied");
+
+  const retry = await pushMutations(U1, O1, [mutation]);
+  assert.equal(retry[0].status, "duplicate");
+
+  const denied = await pushMutations(U3, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000009103",
+      entity: "health_schedule",
+      op: "insert",
+      payload: {
+        id: "00000000-0000-4000-8000-000000009104",
+        farm_id: F1,
+        product: "Proibida",
+        interval_days: 30,
+        first_due_at: "2026-12-01",
+      },
+    },
+  ]);
+  assert.equal(denied[0].status, "rejected");
+  assert.equal(denied[0].code, "FORBIDDEN");
+
+  const archived = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000009105",
+      entity: "health_schedule_archive",
+      op: "insert",
+      payload: { schedule_id: scheduleId },
+    },
+  ]);
+  assert.equal(archived[0].status, "applied");
+
+  const page = await pullChanges(U1, O1, 0, null, 1800);
+  const latest = [...page.changes]
+    .reverse()
+    .find(
+      (change) =>
+        change.table === "health_schedule" && change.id === scheduleId,
+    );
+  assert.ok(latest);
+  assert.equal(
+    (latest.row as Record<string, unknown>).active,
+    false,
+  );
+
+  const pkg = await bootstrapPackage(U1, O1);
+  assert.ok(
+    pkg.health_schedules.some(
+      (row) => row.id === scheduleId && row.active === false,
+    ),
+  );
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

@@ -782,6 +782,28 @@ export const machineLog = pgTable("machine_log", {
     .defaultNow(),
 });
 
+export const healthSchedule = pgTable("health_schedule", {
+  id: uuid("id").primaryKey(),
+  orgId: uuid("org_id").notNull(),
+  farmId: uuid("farm_id").notNull(),
+  lotId: uuid("lot_id"),
+  animalId: uuid("animal_id"),
+  product: text("product").notNull(),
+  intervalDays: integer("interval_days").notNull(),
+  firstDueAt: date("first_due_at").notNull(),
+  active: boolean("active").notNull().default(true),
+  notes: text("notes"),
+  deviceId: uuid("device_id"),
+  createdBy: uuid("created_by"),
+  clientMutationId: uuid("client_mutation_id").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
 export const financeEntry = pgTable("finance_entry", {
   id: uuid("id").primaryKey(),
   orgId: uuid("org_id").notNull(),

@@ -90,7 +90,7 @@ Saída: produtor confere o custo do mês com o contador sem retrabalho.
 
 ## 7. R4 — Gestão
 
-> **Em andamento:** painel operacional offline (`/painel`) com alertas de carência, estoque mínimo, pesagem atrasada, contas vencidas, preventiva de máquina e sincronização; visão por fazenda; **relatórios CSV/PDF** (`/relatorios`); e **frota** (`/frota`) com horímetro, combustível, manutenção e custo/hora. Faltam alertas de vacinação programada e relatórios agendados.
+> **Em andamento:** painel operacional offline (`/painel`) com alertas de carência, estoque mínimo, pesagem atrasada, contas vencidas, preventiva de máquina, vacinação programada e sincronização; visão por fazenda; **relatórios CSV/PDF** (`/relatorios`); **frota** (`/frota`); e **vacinação programada** (`/sanidade`). Falta apenas relatórios agendados para fechar o R4.
 
 - Dashboards por fazenda e por atividade.
 - Relatórios exportáveis (PDF/Excel) e agendados.

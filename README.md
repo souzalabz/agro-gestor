@@ -107,7 +107,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 61 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 63 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -142,9 +142,11 @@ R3 fechado: financeiro, custo por hectare, custo por arroba, conciliação OFX e
 - **Por fazenda**: animais, lotes, área e contagem de alertas; cada alerta leva à tela que resolve.
 - **Última safra**: área, sacas e produtividade em sc/ha direto do diário de colheita.
 - **Frota** (`/frota`): máquinas e implementos com horímetro, intervalo de preventiva, apontamentos de combustível/manutenção e **custo por hora**, com histórico e alerta de preventiva vencida no painel.
+- **Vacinação programada** (`/sanidade`): planos por fazenda, lote ou animal, com intervalo em dias; o próximo vencimento vem do último evento sanitário com o mesmo produto no alvo e alimenta o alerta do painel.
 - **Relatórios** (`/relatorios`): rebanho, estoque, financeiro, colheita, sanidade e custo por talhão com prévia, **CSV para Excel** e **impressão/PDF** gerados no aparelho.
+- Migrations `0013_fleet.sql` (frota) e `0014_health_schedule.sql` (vacinação programada).
 
-Próximo: alertas de vacinação programada e relatórios agendados.
+Próximo: relatórios agendados para fechar o R4.
 
 ## Documentação
 

@@ -26,6 +26,7 @@ import {
   financeEntry,
   harvest,
   healthEvent,
+  healthSchedule,
   item,
   lot,
   lotMembership,
@@ -315,6 +316,21 @@ const machineLogPayloadSchema = z.object({
   notes: z.string().max(1000).nullish(),
 });
 
+const healthSchedulePayloadSchema = z.object({
+  id: z.string().uuid(),
+  farm_id: z.string().uuid(),
+  lot_id: z.string().uuid().nullish(),
+  animal_id: z.string().uuid().nullish(),
+  product: z.string().trim().min(1).max(120),
+  interval_days: z.coerce.number().int().positive().max(3650),
+  first_due_at: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida."),
+  notes: z.string().max(1000).nullish(),
+});
+
+const healthScheduleArchiveSchema = z.object({
+  schedule_id: z.string().uuid(),
+});
+
 export const mutationSchema = z.object({
   client_mutation_id: z.string().uuid(),
   entity: z.enum([
@@ -344,6 +360,8 @@ export const mutationSchema = z.object({
     "bank_ignore",
     "machine",
     "machine_log",
+    "health_schedule",
+    "health_schedule_archive",
   ]),
   op: z.literal("insert"),
   payload: z.unknown(),
@@ -392,6 +410,7 @@ export type BootstrapPackage = {
   bank_transactions: Row[];
   machines: Row[];
   machine_logs: Row[];
+  health_schedules: Row[];
 };
 
 /**
@@ -510,6 +529,7 @@ export async function bootstrapPackage(
       bankTransactions,
       machines,
       machineLogs,
+      healthSchedules,
     ] = await Promise.all([
       rowsOf(
         db,
@@ -576,6 +596,12 @@ export async function bootstrapPackage(
             where org_id = ${orgId}
             order by occurred_at desc
             limit ${BOOTSTRAP_EVENT_LIMIT + 1}`,
+      ),
+      rowsOf(
+        db,
+        sql`select * from health_schedule
+            where org_id = ${orgId}
+            order by first_due_at`,
       ),
     ]);
 
@@ -646,6 +672,7 @@ export async function bootstrapPackage(
       bank_transactions: bankTransactions,
       machines,
       machine_logs: machineLogs,
+      health_schedules: healthSchedules,
     };
   });
 }
@@ -2429,6 +2456,94 @@ async function insertMachineLog(
   return result;
 }
 
+async function insertHealthSchedule(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+  deviceId: string | null,
+): Promise<PushItemResult> {
+  const parsed = healthSchedulePayloadSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const inserted = await asUser(userId, (db) =>
+    db
+      .insert(healthSchedule)
+      .values({
+        id: payload.id,
+        orgId,
+        farmId: payload.farm_id,
+        lotId: payload.lot_id ?? null,
+        animalId: payload.animal_id ?? null,
+        product: payload.product,
+        intervalDays: payload.interval_days,
+        firstDueAt: payload.first_due_at,
+        notes: payload.notes ?? null,
+        deviceId,
+        clientMutationId: mutation.client_mutation_id,
+      })
+      .onConflictDoNothing({
+        target: [healthSchedule.orgId, healthSchedule.clientMutationId],
+      })
+      .returning({ id: healthSchedule.id }),
+  );
+
+  if (inserted.length === 0) {
+    return {
+      client_mutation_id: mutation.client_mutation_id,
+      status: "duplicate",
+      id: payload.id,
+    };
+  }
+
+  return {
+    ...applied(payload.id),
+    client_mutation_id: mutation.client_mutation_id,
+  };
+}
+
+async function archiveHealthSchedule(
+  userId: string,
+  orgId: string,
+  mutation: SyncMutation,
+): Promise<PushItemResult> {
+  const parsed = healthScheduleArchiveSchema.safeParse(mutation.payload);
+  if (!parsed.success) {
+    return rejected(mutation.client_mutation_id, "VALIDATION_ERROR");
+  }
+  const payload = parsed.data;
+
+  const remembered = await readRemembered(orgId, mutation.client_mutation_id);
+  if (remembered) return remembered;
+
+  const updated = await asUser(userId, (db) =>
+    db
+      .update(healthSchedule)
+      .set({ active: false, updatedAt: new Date() })
+      .where(
+        and(
+          eq(healthSchedule.id, payload.schedule_id),
+          eq(healthSchedule.orgId, orgId),
+        ),
+      )
+      .returning({ id: healthSchedule.id }),
+  );
+
+  if (updated.length === 0) {
+    return rejected(mutation.client_mutation_id, "NOT_FOUND");
+  }
+
+  const result: PushItemResult = {
+    client_mutation_id: mutation.client_mutation_id,
+    status: "applied",
+    id: payload.schedule_id,
+  };
+  await rememberMutation(orgId, mutation, 200, result);
+  return result;
+}
+
 async function dispatchMutation(
   userId: string,
   orgId: string,
@@ -2488,6 +2603,10 @@ async function dispatchMutation(
       return insertMachine(userId, orgId, mutation, deviceId);
     case "machine_log":
       return insertMachineLog(userId, orgId, mutation, deviceId);
+    case "health_schedule":
+      return insertHealthSchedule(userId, orgId, mutation, deviceId);
+    case "health_schedule_archive":
+      return archiveHealthSchedule(userId, orgId, mutation);
   }
 }
 

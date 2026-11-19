@@ -23,6 +23,7 @@ Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qu
 | — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | ✅ |
 | — | `adr/` | Decisões arquiteturais registradas | ✅ |
 | — | `db/0001_r0.sql` | Migration canônica do R0 (schema + RLS + auditoria) | ✅ |
+| — | `db/0014_health_schedule.sql` | Vacinação programada por fazenda/lote/animal (R4) | ✅ |
 | — | `db/0013_fleet.sql` | Frota: máquinas, horímetro e manutenção (R4) | ✅ |
 | — | `db/0012_cost_season.sql` | Safra no centro de custo para margem (R3) | ✅ |
 | — | `db/0011_bank_reconciliation.sql` | Extrato bancário e conciliação OFX (R3) | ✅ |

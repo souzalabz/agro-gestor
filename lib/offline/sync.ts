@@ -63,6 +63,7 @@ type BootstrapPayload = {
   bank_transactions?: Row[];
   machines?: Row[];
   machine_logs?: Row[];
+  health_schedules?: Row[];
 };
 
 type Row = Record<string, unknown>;
@@ -1458,6 +1459,87 @@ export async function recordMachineLog(input: {
   return id;
 }
 
+export async function recordHealthSchedule(input: {
+  farmId: string;
+  lotId?: string | null;
+  animalId?: string | null;
+  product: string;
+  intervalDays: number;
+  firstDueAt: string;
+  notes?: string | null;
+}): Promise<string> {
+  const db = getOfflineDb();
+  const id = uuidv7();
+  const product = input.product.trim();
+  const notes = input.notes?.trim() ? input.notes.trim() : null;
+  const lotId = input.lotId ?? null;
+  const animalId = input.animalId ?? null;
+
+  const item: OutboxItem = {
+    id: uuidv7(),
+    entity: "health_schedule",
+    op: "insert",
+    payload: {
+      id,
+      farm_id: input.farmId,
+      lot_id: lotId,
+      animal_id: animalId,
+      product,
+      interval_days: input.intervalDays,
+      first_due_at: input.firstDueAt,
+      ...(notes ? { notes } : {}),
+    },
+    client_mutation_id: uuidv7(),
+    status: "pending",
+    attempts: 0,
+    last_error: null,
+    created_at: Date.now(),
+  };
+
+  await db.transaction("rw", db.healthSchedules, db.outbox, async () => {
+    await db.healthSchedules.put({
+      id,
+      farm_id: input.farmId,
+      lot_id: lotId,
+      animal_id: animalId,
+      product,
+      interval_days: input.intervalDays,
+      first_due_at: input.firstDueAt,
+      active: true,
+      notes,
+    });
+    await db.outbox.add(item);
+  });
+
+  void syncNow();
+  return id;
+}
+
+export async function archiveHealthSchedule(
+  scheduleId: string,
+): Promise<void> {
+  const db = getOfflineDb();
+  const schedule = await db.healthSchedules.get(scheduleId);
+  if (!schedule) return;
+
+  await db.transaction("rw", db.healthSchedules, db.outbox, async () => {
+    await db.healthSchedules.put({ ...schedule, active: false });
+    await db.outbox.add({
+      id: uuidv7(),
+      entity: "health_schedule_archive",
+      op: "insert",
+      payload: { schedule_id: scheduleId },
+      client_mutation_id: uuidv7(),
+      status: "pending",
+      attempts: 0,
+      last_error: null,
+      created_at: Date.now(),
+    });
+  });
+
+  void syncNow();
+}
+
 async function flushPush(db: AgroDB): Promise<void> {
   const all = await db.outbox.toArray();
   const batch = all
@@ -1952,6 +2034,23 @@ async function applyChanges(db: AgroDB, changes: ChangeRow[]): Promise<void> {
           });
         }
         break;
+      case "health_schedule":
+        if (deleted) {
+          await db.healthSchedules.delete(change.id);
+        } else {
+          await db.healthSchedules.put({
+            id: change.id,
+            farm_id: asText(row?.farm_id),
+            lot_id: asNullableText(row?.lot_id),
+            animal_id: asNullableText(row?.animal_id),
+            product: asText(row?.product),
+            interval_days: Number(row?.interval_days ?? 1),
+            first_due_at: asText(row?.first_due_at),
+            active: row?.active !== false,
+            notes: asNullableText(row?.notes),
+          });
+        }
+        break;
       default:
         break;
     }
@@ -2024,6 +2123,7 @@ async function bootstrapLocalData(): Promise<boolean> {
   add("bank_transaction", payload.bank_transactions);
   add("machine", payload.machines);
   add("machine_log", payload.machine_logs);
+  add("health_schedule", payload.health_schedules);
 
   await applyChanges(db, changes);
 
@@ -2144,6 +2244,7 @@ export async function clearOfflineData(): Promise<void> {
       db.bankTransactions.clear(),
       db.machines.clear(),
       db.machineLogs.clear(),
+      db.healthSchedules.clear(),
       db.notes.clear(),
       db.outbox.clear(),
       db.meta.clear(),
@@ -2176,6 +2277,7 @@ export async function resetLocalData(): Promise<SyncSnapshot> {
     db.bankTransactions.clear(),
     db.machines.clear(),
     db.machineLogs.clear(),
+    db.healthSchedules.clear(),
     db.notes.clear(),
   ]);
   await db.meta.put({ key: "lastSeq", value: "0" });

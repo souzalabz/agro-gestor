@@ -16,6 +16,10 @@ import {
 } from "../lib/dashboard";
 import { fleetSummary, machineSummary } from "../lib/fleet";
 import {
+  dueVaccinations,
+  vaccinationStatuses,
+} from "../lib/vaccination";
+import {
   marginByActivity,
   marginByLot,
   marginBySeason,
@@ -46,6 +50,7 @@ import type {
   LocalFinanceEntry,
   LocalHarvest,
   LocalHealthEvent,
+  LocalHealthSchedule,
   LocalItem,
   LocalLot,
   LocalMachine,
@@ -1174,4 +1179,108 @@ test("frota: custo/hora e preventiva por horímetro", () => {
   assert.equal(fleet.machines.length, 2);
   assert.equal(fleet.dueCount, 1);
   assert.equal(fleet.totalCostCents, 100000);
+});
+
+test("vacinação: próximo vencimento a partir do último evento", () => {
+  const animals: LocalAnimal[] = [
+    {
+      id: "a1",
+      farm_id: "farm1",
+      lot_id: "lot1",
+      tag: "A1",
+      sex: "female",
+      category: "cow",
+      birth_date: null,
+      status: "active",
+      row_version: 1,
+    },
+  ];
+  const baseEvent: LocalHealthEvent = {
+    id: "e",
+    farm_id: "farm1",
+    animal_id: null,
+    lot_id: null,
+    kind: "vaccination",
+    product: "Vacina Aftosa",
+    dose: null,
+    applied_at: "2026-11-10T12:00:00.000Z",
+    withdrawal_days: 0,
+    notes: null,
+  };
+  const events: LocalHealthEvent[] = [
+    { ...baseEvent, id: "e1", lot_id: "lot1" },
+    { ...baseEvent, id: "e2", product: "Raiva", applied_at: "2026-11-01T12:00:00.000Z", farm_id: "farm1" },
+  ];
+  const baseSchedule: LocalHealthSchedule = {
+    id: "s",
+    farm_id: "farm1",
+    lot_id: null,
+    animal_id: null,
+    product: "Vacina",
+    interval_days: 30,
+    first_due_at: "2026-11-01",
+    active: true,
+    notes: null,
+  };
+  const schedules: LocalHealthSchedule[] = [
+    {
+      ...baseSchedule,
+      id: "s1",
+      lot_id: "lot1",
+      product: " vacina aftosa ",
+    },
+    {
+      ...baseSchedule,
+      id: "s2",
+      animal_id: "a1",
+      product: "Vermífugo",
+      first_due_at: "2026-11-10",
+    },
+    {
+      ...baseSchedule,
+      id: "s3",
+      product: "Raiva",
+      interval_days: 30,
+      first_due_at: "2026-11-01",
+    },
+    {
+      ...baseSchedule,
+      id: "s4",
+      product: "Inativa",
+      active: false,
+      first_due_at: "2026-01-01",
+    },
+  ];
+
+  const now = new Date("2026-11-19T12:00:00.000Z").getTime();
+  const statuses = vaccinationStatuses(schedules, events, animals, {
+    now,
+    windowDays: 30,
+  });
+  assert.equal(statuses.length, 3);
+
+  const aftosa = statuses.find((status) => status.scheduleId === "s1");
+  assert.ok(aftosa);
+  assert.equal(aftosa.lastAppliedAt, "2026-11-10T12:00:00.000Z");
+  assert.equal(aftosa.nextDueAt, "2026-12-10");
+  assert.equal(aftosa.daysUntil, 21);
+  assert.equal(aftosa.overdue, false);
+  assert.equal(aftosa.dueSoon, true);
+
+  const vermifugo = statuses.find((status) => status.scheduleId === "s2");
+  assert.ok(vermifugo);
+  assert.equal(vermifugo.nextDueAt, "2026-11-10");
+  assert.equal(vermifugo.daysUntil, -9);
+  assert.equal(vermifugo.overdue, true);
+
+  const raiva = statuses.find((status) => status.scheduleId === "s3");
+  assert.ok(raiva);
+  assert.equal(raiva.nextDueAt, "2026-12-01");
+  assert.equal(raiva.daysUntil, 12);
+
+  assert.equal(
+    dueVaccinations(schedules, events, animals, { now, windowDays: 30 })
+      .length,
+    3,
+  );
 });
