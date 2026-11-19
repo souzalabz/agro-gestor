@@ -96,6 +96,9 @@ export const organization = pgTable("organization", {
   billingEmail: text("billing_email"),
   billingCycle: text("billing_cycle").notNull().default("month"),
   trialEndsAt: timestamp("trial_ends_at", { withTimezone: true }),
+  onboardingCompletedAt: timestamp("onboarding_completed_at", {
+    withTimezone: true,
+  }),
   settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()

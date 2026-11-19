@@ -10,9 +10,13 @@ import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { eq } from "drizzle-orm";
 import { asUser, closeDb, getRaw } from "../db/pg";
-import { billingInvoice } from "../db/schema";
+import { billingInvoice, field } from "../db/schema";
 import { createFarm } from "../server/services/farm";
 import { inviteMember } from "../server/services/team";
+import {
+  completeOnboarding,
+  getOnboardingState,
+} from "../server/services/onboarding";
 
 const dataDir = mkdtempSync(join(tmpdir(), "agro-billing-"));
 process.env.PGLITE_DIR = dataDir;
@@ -190,4 +194,49 @@ test("billing: limites do plano bloqueiam fazenda e usuário", async () => {
   if (!thirdInvite.ok) {
     assert.match(thirdInvite.error, /3 usuário/);
   }
+});
+
+test("onboarding: exige área e primeiro registro antes de concluir", async () => {
+  const initial = await getOnboardingState(U3, O2);
+  assert.equal(initial.completedAt, null);
+  assert.equal(initial.requiredDone, false);
+  assert.equal(initial.counts.farms, 0);
+
+  const incomplete = await completeOnboarding(U3, O2);
+  assert.equal(incomplete.ok, false);
+
+  const farm = await createFarm(U3, O2, {
+    name: "Sede",
+    city: null,
+    state: null,
+    totalAreaHa: 10,
+    notes: null,
+  });
+  assert.equal(farm.ok, true);
+  if (!farm.ok) return;
+
+  const mid = await getOnboardingState(U3, O2);
+  assert.equal(mid.counts.farmsWithArea, 1);
+  assert.equal(mid.requiredDone, false);
+  assert.equal(mid.progress, 33);
+
+  await asUser(U3, (db) =>
+    db.insert(field).values({
+      id: crypto.randomUUID(),
+      orgId: O2,
+      farmId: farm.farmId,
+      name: "Talhão 1",
+      areaHa: "10",
+    }),
+  );
+
+  const ready = await getOnboardingState(U3, O2);
+  assert.equal(ready.requiredDone, true);
+  assert.equal(ready.progress, 67);
+
+  const done = await completeOnboarding(U3, O2);
+  assert.equal(done.ok, true);
+
+  const final = await getOnboardingState(U3, O2);
+  assert.ok(final.completedAt);
 });

@@ -100,6 +100,23 @@ export default async function DashboardPage() {
 
       <OperationDashboard />
 
+      {!active.organization.onboardingCompletedAt ? (
+        <Card className="mt-5">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-5">
+            <div>
+              <p className="text-sm font-medium">Termine a configuração inicial</p>
+              <p className="text-sm text-muted">
+                Confirme a área da fazenda, registre o primeiro animal ou
+                talhão e convide sua equipe.
+              </p>
+            </div>
+            <Link href="/comecar" className={buttonClass({ size: "sm" })}>
+              Continuar configuração
+            </Link>
+          </CardContent>
+        </Card>
+      ) : null}
+
       <div className="mt-6 grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
         <Card>
           <CardHeader>

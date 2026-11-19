@@ -3,6 +3,7 @@ import { SESSION_COOKIE, SESSION_COOKIE_PROD } from "@/lib/cookies";
 
 const PROTECTED = [
   "/painel",
+  "/comecar",
   "/fazendas",
   "/lavoura",
   "/colheita",
@@ -51,6 +52,7 @@ export function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     "/painel/:path*",
+    "/comecar/:path*",
     "/fazendas/:path*",
     "/lavoura/:path*",
     "/colheita/:path*",

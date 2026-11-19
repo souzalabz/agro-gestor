@@ -51,7 +51,8 @@ export async function signupAction(
   if (!result.ok) return { error: result.error };
 
   await startSessionCookie(result.token);
-  redirect(safeNext(text(formData, "next")));
+  const next = text(formData, "next");
+  redirect(next ? safeNext(next) : inviteToken ? "/painel" : "/comecar");
 }
 
 export async function loginAction(
