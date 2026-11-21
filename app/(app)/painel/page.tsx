@@ -98,7 +98,7 @@ export default async function DashboardPage() {
         />
       </div>
 
-      <OperationDashboard />
+      <OperationDashboard orgName={active.organization.name} />
 
       {!active.organization.onboardingCompletedAt ? (
         <Card className="mt-5">

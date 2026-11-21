@@ -10,6 +10,7 @@ import { PricingPlans } from "@/components/marketing/pricing-plans";
 import { buttonClass } from "@/components/ui/button";
 import { getSession } from "@/lib/auth";
 import { listPublicPlans } from "@/server/services/public-plans";
+import { whatsappLink } from "@/lib/whatsapp";
 
 export const metadata = {
   title: "Planos e preços — AgroGestor",
@@ -165,6 +166,20 @@ export default async function PricingPage() {
             >
               Já tenho conta
             </Link>
+            <a
+              href={whatsappLink(
+                null,
+                "Olá! Quero conhecer o AgroGestor para a minha fazenda.",
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={buttonClass({
+                variant: "ghost",
+                className: "text-brand-50 hover:bg-brand-700/60",
+              })}
+            >
+              Falar no WhatsApp
+            </a>
           </div>
         </section>
       </main>

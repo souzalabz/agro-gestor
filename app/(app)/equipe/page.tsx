@@ -139,7 +139,7 @@ export default async function TeamPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <InviteForm />
+                <InviteForm orgName={active.organization.name} />
               </CardContent>
             </Card>
           ) : (

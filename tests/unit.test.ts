@@ -38,6 +38,12 @@ import {
   usagePercent,
 } from "../lib/plans";
 import {
+  alertsWhatsAppMessage,
+  inviteWhatsAppMessage,
+  normalizeWhatsAppPhone,
+  whatsappLink,
+} from "../lib/whatsapp";
+import {
   marginByActivity,
   marginByLot,
   marginBySeason,
@@ -1443,4 +1449,34 @@ test("planos: recomenda o menor plano que cobre o uso", () => {
   );
   assert.equal(cyclePriceCents(plans[1], "month"), 19900);
   assert.equal(cyclePriceCents(plans[1], "year"), 199000);
+});
+
+test("WhatsApp: normaliza telefone e monta links", () => {
+  assert.equal(
+    normalizeWhatsAppPhone("(67) 99999-0000"),
+    "5567999990000",
+  );
+  assert.equal(
+    normalizeWhatsAppPhone("+55 67 99999-0000"),
+    "5567999990000",
+  );
+  assert.equal(normalizeWhatsAppPhone("123"), null);
+  assert.equal(normalizeWhatsAppPhone(""), null);
+
+  const link = whatsappLink(
+    "(67) 99999-0000",
+    inviteWhatsAppMessage("Fazenda Boa Vista", "https://x.test/convite/abc"),
+  );
+  assert.ok(link.startsWith("https://wa.me/5567999990000?text="));
+  assert.ok(link.includes("Fazenda%20Boa%20Vista"));
+  assert.ok(link.includes("convite%2Fabc"));
+
+  const share = whatsappLink(null, "Olá");
+  assert.ok(share.startsWith("https://wa.me/?text="));
+
+  const alerts = alertsWhatsAppMessage("Fazenda", [
+    { title: "Estoque baixo", detail: "Ureia" },
+  ]);
+  assert.ok(alerts.includes("Estoque baixo"));
+  assert.ok(alerts.includes("Ureia"));
 });

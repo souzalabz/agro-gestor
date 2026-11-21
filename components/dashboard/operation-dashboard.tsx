@@ -25,6 +25,7 @@ import { formatCents, summarizeFinance } from "@/lib/finance";
 import { formatArea, formatDate, relativeTime } from "@/lib/format";
 import { dueReportSchedules } from "@/lib/report-schedule";
 import { dueVaccinations } from "@/lib/vaccination";
+import { alertsWhatsAppMessage, whatsappLink } from "@/lib/whatsapp";
 import {
   getOfflineDb,
   type LocalAnimal,
@@ -78,7 +79,7 @@ function formatQuantity(value: number): string {
   return value.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 }
 
-export function OperationDashboard() {
+export function OperationDashboard({ orgName }: { orgName: string }) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -392,6 +393,19 @@ export function OperationDashboard() {
   }
 
   const latestSeason = derived.seasons[0] ?? null;
+  const whatsappHref =
+    derived.alerts.length > 0
+      ? whatsappLink(
+          null,
+          alertsWhatsAppMessage(
+            orgName,
+            derived.alerts.map((alert) => ({
+              title: alert.title,
+              detail: alert.detail,
+            })),
+          ),
+        )
+      : null;
 
   return (
     <section className="mt-6 space-y-4" aria-labelledby="operacao-agora">
@@ -424,6 +438,18 @@ export function OperationDashboard() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {whatsappHref ? (
+            <div className="mb-3 flex justify-end">
+              <a
+                href={whatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-9 items-center rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink hover:bg-canvas"
+              >
+                Compartilhar no WhatsApp
+              </a>
+            </div>
+          ) : null}
           {derived.alerts.length === 0 ? (
             <Alert tone="success">
               Nada crítico agora: sem carência ativa, estoque abaixo do mínimo

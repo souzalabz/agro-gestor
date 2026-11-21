@@ -108,7 +108,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 73 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 74 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -160,9 +160,10 @@ R4 fechado: painel, alertas, relatórios, frota e vacinação programada.
 - **Página de venda** pública (`/precos`): proposta, planos com alternância mensal/anual, recursos, FAQ e chamada para avaliação.
 - **Onboarding guiado** (`/comecar`): progresso, área da fazenda, primeiro animal/talhão, convite de equipe, importação opcional e conclusão com banner no painel.
 - **Admin interno** (`/admin`): visão cross-organization de contas, planos, uso, MRR estimado e faturas em aberto; acesso restrito a `is_platform_admin` e somente leitura.
+- **WhatsApp**: convite com telefone opcional abre a conversa com a mensagem e o link prontos; painel compartilha os alertas do dia; página de venda tem chamada direta.
 - Migrations `0016_billing.sql`, `0017_smart_billing.sql` (preço anual, recursos, recomendação, ciclo por organização e fatura), `0018_onboarding.sql` e `0019_platform_admin.sql`.
 
-R5 funcional com cobrança manual. O gateway de pagamento fica fora deste escopo por decisão do produto; o canal WhatsApp permanece pendente. Próximo: R6 — integrações (clima, NDVI, contábil).
+R5 funcional com cobrança manual e WhatsApp por links. O gateway de pagamento fica fora deste escopo por decisão do produto. Próximo: R6 — integrações (clima, NDVI, contábil).
 
 ## Documentação
 
