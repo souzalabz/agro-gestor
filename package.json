@@ -10,6 +10,7 @@
     "test": "node --conditions=react-server --import tsx --test tests/unit.test.ts tests/sync.test.ts tests/onboarding.test.ts tests/chaos.test.ts tests/offline-chaos.test.ts tests/reports.test.ts tests/billing.test.ts",
     "db:migrate": "tsx db/migrate.ts",
     "db:seed": "tsx db/seed.ts",
+    "db:promote-admin": "tsx db/promote-admin.ts",
     "db:verify": "node scripts/verify-schema.mjs"
   },
   "dependencies": {

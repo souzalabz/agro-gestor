@@ -108,11 +108,11 @@ export function AppShell({
           </div>
         ) : null}
         <div className="mt-6 flex-1 overflow-y-auto">
-          <NavLinks />
+          <NavLinks isPlatformAdmin={session.user.isPlatformAdmin} />
         </div>
         <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
           <SyncChip />
-          <Badge tone="neutral">R0</Badge>
+          <Badge tone="neutral">R5</Badge>
         </div>
         <div className="mt-4 border-t border-line pt-4">
           <UserBlock session={session} />
@@ -133,7 +133,7 @@ export function AppShell({
           <div className="flex justify-end px-4 pb-1">
             <SyncChip />
           </div>
-          <NavLinks compact />
+          <NavLinks compact isPlatformAdmin={session.user.isPlatformAdmin} />
         </header>
 
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
@@ -141,7 +141,7 @@ export function AppShell({
         </main>
 
         <footer className="border-t border-line px-4 py-4 text-xs text-muted sm:px-6 lg:px-10">
-          AgroGestor · fundação R0 · cada organização vê apenas os próprios dados
+          AgroGestor · offline-first · cada organização vê apenas os próprios dados
         </footer>
       </div>
     </div>

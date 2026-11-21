@@ -103,7 +103,7 @@ Saída: dono acessa semanalmente para decidir, não só para conferir.
 
 ## 8. R5 — SaaS comercial
 
-> **Entregue (cobrança manual):** planos e cobrança (`/plano`) com preço mensal/anual, recursos, recomendação pelo uso, limites no servidor, fatura e baixa manual; página de venda pública (`/precos`); e onboarding guiado (`/comecar`) com progresso e banner no painel. O gateway de pagamento fica explicitamente fora deste escopo.
+> **Entregue (cobrança manual):** planos e cobrança (`/plano`) com preço mensal/anual, recursos, recomendação pelo uso, limites no servidor, fatura e baixa manual; página de venda pública (`/precos`); onboarding guiado (`/comecar`); e **admin interno** (`/admin`) cross-organization com MRR e faturas. O gateway de pagamento fica explicitamente fora deste escopo; WhatsApp permanece pendente.
 
 - Signup self-service, trial de 14 dias, limites por plano.
 - Stripe (assinatura, inadimplência, upgrade/downgrade), fatura e recibo.

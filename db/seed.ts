@@ -38,8 +38,8 @@ async function main() {
     await raw.query("select set_config('app.user_id', $1, true)", [ownerId]);
 
     await raw.query(
-      `insert into app_user (id, email, password_hash, full_name, phone)
-       values ($1, $2, $3, $4, $5)`,
+      `insert into app_user (id, email, password_hash, full_name, phone, is_platform_admin)
+       values ($1, $2, $3, $4, $5, true)`,
       [ownerId, ownerEmail, ownerHash, "Maria Boa Vista", "(67) 99999-0001"],
     );
 

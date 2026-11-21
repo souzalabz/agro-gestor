@@ -17,6 +17,10 @@ import {
   completeOnboarding,
   getOnboardingState,
 } from "../server/services/onboarding";
+import {
+  getPlatformOverview,
+  isPlatformAdmin,
+} from "../server/services/admin";
 
 const dataDir = mkdtempSync(join(tmpdir(), "agro-billing-"));
 process.env.PGLITE_DIR = dataDir;
@@ -63,6 +67,8 @@ before(async () => {
       ('00000000-0000-4000-8000-00000000c002', '${O1}', '${U2}', 'manager', 'active'),
       ('00000000-0000-4000-8000-00000000c003', '${O2}', '${U3}', 'owner', 'active'),
       ('00000000-0000-4000-8000-00000000c004', '${O3}', '${U4}', 'owner', 'active');
+
+    update app_user set is_platform_admin = true where id = '${U1}';
   `);
 
   const billing = await import("../server/services/billing");
@@ -239,4 +245,16 @@ test("onboarding: exige área e primeiro registro antes de concluir", async () =
 
   const final = await getOnboardingState(U3, O2);
   assert.ok(final.completedAt);
+});
+
+test("admin: somente platform admin acessa a visão cross-org", async () => {
+  assert.equal(await isPlatformAdmin(U1), true);
+  assert.equal(await isPlatformAdmin(U2), false);
+
+  const overview = await getPlatformOverview();
+  assert.equal(overview.totals.organizations, 3);
+  assert.ok(overview.totals.farms >= 1);
+  assert.ok(overview.totals.users >= 4);
+  assert.ok(overview.totals.active >= 1);
+  assert.ok(overview.openInvoices.count >= 1);
 });

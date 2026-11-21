@@ -23,6 +23,7 @@ Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qu
 | — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | ✅ |
 | — | `adr/` | Decisões arquiteturais registradas | ✅ |
 | — | `db/0001_r0.sql` | Migration canônica do R0 (schema + RLS + auditoria) | ✅ |
+| — | `db/0019_platform_admin.sql` | Admin interno por usuário de plataforma (R5) | ✅ |
 | — | `db/0018_onboarding.sql` | Conclusão do onboarding guiado (R5) | ✅ |
 | — | `db/0017_smart_billing.sql` | Preço anual, recursos e recomendação de planos (R5) | ✅ |
 | — | `db/0016_billing.sql` | Faturas manuais da assinatura e RLS (R5) | ✅ |

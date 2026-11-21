@@ -15,6 +15,7 @@ import {
   Package,
   ScrollText,
   Settings,
+  ShieldCheck,
   Sprout,
   Syringe,
   TrendingUp,
@@ -49,15 +50,24 @@ const items = [
   { href: "/configuracoes", label: "Configurações", icon: Settings },
 ];
 
-export function NavLinks({ compact = false }: { compact?: boolean }) {
+export function NavLinks({
+  compact = false,
+  isPlatformAdmin = false,
+}: {
+  compact?: boolean;
+  isPlatformAdmin?: boolean;
+}) {
   const pathname = usePathname();
+  const links = isPlatformAdmin
+    ? [...items, { href: "/admin", label: "Admin", icon: ShieldCheck }]
+    : items;
 
   return (
     <nav
       aria-label="Navegação principal"
       className={compact ? "flex gap-1 overflow-x-auto px-2 py-2" : "space-y-1"}
     >
-      {items.map((item) => {
+      {links.map((item) => {
         const active =
           pathname === item.href || pathname.startsWith(`${item.href}/`);
         const Icon = item.icon;

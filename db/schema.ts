@@ -79,6 +79,7 @@ export const appUser = pgTable("app_user", {
   passwordHash: text("password_hash").notNull(),
   fullName: text("full_name").notNull().default(""),
   phone: text("phone"),
+  isPlatformAdmin: boolean("is_platform_admin").notNull().default(false),
   locale: text("locale").notNull().default("pt-BR"),
   avatarUrl: text("avatar_url"),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),

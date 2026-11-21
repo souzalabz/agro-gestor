@@ -58,6 +58,7 @@ npm install
 cp .env.example .env.local
 npm run db:migrate           # aplica docs/db (via runner)
 npm run db:seed              # organização de demonstração
+npm run db:promote-admin -- email@exemplo.com  # acesso ao /admin
 npm run dev
 ```
 
@@ -107,7 +108,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 72 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 73 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -158,9 +159,10 @@ R4 fechado: painel, alertas, relatórios, frota e vacinação programada.
 - **Faturas manuais**: emissão, período, vencimento, baixa como paga e histórico; gateway/recorrência entram no próximo passo.
 - **Página de venda** pública (`/precos`): proposta, planos com alternância mensal/anual, recursos, FAQ e chamada para avaliação.
 - **Onboarding guiado** (`/comecar`): progresso, área da fazenda, primeiro animal/talhão, convite de equipe, importação opcional e conclusão com banner no painel.
-- Migrations `0016_billing.sql`, `0017_smart_billing.sql` (preço anual, recursos, recomendação, ciclo por organização e fatura) e `0018_onboarding.sql`.
+- **Admin interno** (`/admin`): visão cross-organization de contas, planos, uso, MRR estimado e faturas em aberto; acesso restrito a `is_platform_admin` e somente leitura.
+- Migrations `0016_billing.sql`, `0017_smart_billing.sql` (preço anual, recursos, recomendação, ciclo por organização e fatura), `0018_onboarding.sql` e `0019_platform_admin.sql`.
 
-R5 funcional com cobrança manual. O gateway de pagamento fica fora deste escopo por decisão do produto; próximo: R6 — integrações (clima, NDVI, contábil).
+R5 funcional com cobrança manual. O gateway de pagamento fica fora deste escopo por decisão do produto; o canal WhatsApp permanece pendente. Próximo: R6 — integrações (clima, NDVI, contábil).
 
 ## Documentação
 

@@ -23,6 +23,7 @@ const PROTECTED = [
   "/conflitos",
   "/importar",
   "/configuracoes",
+  "/admin",
 ];
 
 export function middleware(request: NextRequest) {
@@ -72,5 +73,6 @@ export const config = {
     "/conflitos/:path*",
     "/importar/:path*",
     "/configuracoes/:path*",
+    "/admin/:path*",
   ],
 };
