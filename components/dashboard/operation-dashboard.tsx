@@ -14,6 +14,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { StatCard } from "@/components/page-header";
+import { QuickActions } from "@/components/dashboard/quick-actions";
 import {
   activeWithdrawals,
   seasonSummaries,
@@ -429,6 +430,8 @@ export function OperationDashboard({ orgName }: { orgName: string }) {
           Sincronizar agora
         </Button>
       </div>
+
+      <QuickActions />
 
       <Card>
         <CardHeader>

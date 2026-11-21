@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Sprout } from "lucide-react";
 import { LogoutButton } from "@/components/auth/logout-button";
+import { GlobalSearch } from "@/components/global-search";
 import { switchOrgAction } from "@/app/actions/org";
 import { NavLinks } from "@/components/nav-links";
 import { SyncChip } from "@/components/offline/sync-chip";
@@ -102,6 +103,9 @@ export function AppShell({
     <div className="min-h-dvh lg:grid lg:grid-cols-[268px_1fr]">
       <aside className="hidden border-r border-line bg-surface p-4 lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col">
         <Brand />
+        <div className="mt-4">
+          <GlobalSearch isPlatformAdmin={session.user.isPlatformAdmin} />
+        </div>
         {session.active ? (
           <div className="mt-6">
             <OrgSwitcher session={session} />
@@ -124,6 +128,10 @@ export function AppShell({
           <div className="flex items-center justify-between gap-3 px-4 py-3">
             <Brand />
             <div className="flex items-center gap-2">
+              <GlobalSearch
+                compact
+                isPlatformAdmin={session.user.isPlatformAdmin}
+              />
               <span className="max-w-36 truncate text-xs text-muted">
                 {session.active?.organization.name}
               </span>

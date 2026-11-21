@@ -58,6 +58,7 @@ import {
   weatherKind,
   weatherLabel,
 } from "../lib/weather";
+import { filterSearch, normalizeSearch, type SearchEntry } from "../lib/search";
 import {
   marginByActivity,
   marginByLot,
@@ -1516,6 +1517,51 @@ test("clima: códigos, rótulos e formatação", () => {
   assert.equal(dayLabel("2026-11-21", 0), "Hoje");
   assert.equal(dayLabel("2026-11-22", 1), "Amanhã");
   assert.equal(dayLabel("2026-11-23", 2), "seg.");
+});
+
+test("busca global: normaliza acentos e ordena por relevância", () => {
+  const entries: SearchEntry[] = [
+    {
+      id: "1",
+      label: "Reprodução",
+      description: "Cio e IATF",
+      href: "/reproducao",
+      group: "Páginas",
+    },
+    {
+      id: "2",
+      label: "Rebanho",
+      description: "Animais e pesagens",
+      href: "/rebanho",
+      group: "Páginas",
+    },
+    {
+      id: "3",
+      label: "Vacina Aftosa",
+      description: "Animal 1042",
+      href: "/rebanho",
+      group: "Animais",
+    },
+  ];
+
+  assert.equal(normalizeSearch("Reprodução"), "reproducao");
+  assert.deepEqual(
+    filterSearch(entries, "rebanho").map((entry) => entry.id),
+    ["2"],
+  );
+  assert.deepEqual(
+    filterSearch(entries, "repro").map((entry) => entry.id),
+    ["1"],
+  );
+  assert.deepEqual(
+    filterSearch(entries, "aftosa").map((entry) => entry.id),
+    ["3"],
+  );
+  assert.equal(filterSearch(entries, "zzz").length, 0);
+  assert.deepEqual(
+    filterSearch(entries, "").map((entry) => entry.id),
+    ["1", "2", "3"],
+  );
 });
 
 test("contábil: competência e caixa com partidas equilibradas", () => {

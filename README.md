@@ -108,7 +108,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 76 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 77 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -171,6 +171,8 @@ R5 funcional com cobrança manual e WhatsApp por links. O gateway de pagamento f
 - **Conferência**: débito e crédito totalizados lado a lado e indicação de “balanceado”.
 - **Conciliação**: atalho para o OFX já existente no financeiro.
 - **Clima** (`/clima`): previsão de 7 dias por fazenda via Open-Meteo, com cidade/UF, temperatura, vento, chuva e **cache no aparelho** para consulta offline.
+- **Busca global** (`Ctrl+K`): páginas, fazendas, animais, talhões, insumos e máquinas com navegação por teclado.
+- **Ações rápidas** no painel: diário, pesagem, nova conta, clima e relatórios em um toque.
 - Sem dependência externa na exportação contábil: tudo é gerado no aparelho. O clima usa API pública sem chave e cache local.
 
 Próximo: NDVI por talhão e aperfeiçoamento da conciliação contábil.
