@@ -112,7 +112,7 @@ export function AppShell({
         </div>
         <div className="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
           <SyncChip />
-          <Badge tone="neutral">R5</Badge>
+          <Badge tone="neutral">R6</Badge>
         </div>
         <div className="mt-4 border-t border-line pt-4">
           <UserBlock session={session} />

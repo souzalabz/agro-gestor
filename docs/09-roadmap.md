@@ -115,7 +115,7 @@ Saída: primeiro cliente pagante sem intervenção manual.
 
 ## 9. R6 — Integrações
 
-> **Em andamento:** exportação contábil entregue (`/contabil`) com livro de competência, livro caixa, contas sugeridas e CSV para o contador. Faltam clima, NDVI e aperfeiçoamento da conciliação.
+> **Em andamento:** exportação contábil (`/contabil`) e **clima por fazenda** (`/clima`) entregues, com cache offline. Faltam NDVI e aperfeiçoamento da conciliação contábil.
 
 - Clima (previsão e histórico) por fazenda.
 - Índice de vegetação (NDVI) por talhão.

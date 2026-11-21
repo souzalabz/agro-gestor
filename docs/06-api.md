@@ -146,6 +146,7 @@ Se `complete` for `false` (eventos truncados), o cliente reinicia o cursor em 0 
 | Método | Rota | Uso |
 |---|---|---|
 | GET | `/api/v1/health` | Liveness/readiness (sem auth, sem dado) |
+| GET | `/api/v1/weather?city=...&state=...` | Previsão de 7 dias por cidade (sessão; cache 30 min) |
 | GET | `/api/v1/me` | Sessão atual, organizações, papel (R1) |
 | POST | `/api/v1/invitations/:id/rotate` | Gerar novo link de convite (owner/admin) |
 

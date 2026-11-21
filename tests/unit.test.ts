@@ -51,6 +51,14 @@ import {
   whatsappLink,
 } from "../lib/whatsapp";
 import {
+  dayLabel,
+  formatRain,
+  formatTemperature,
+  weatherCacheKey,
+  weatherKind,
+  weatherLabel,
+} from "../lib/weather";
+import {
   marginByActivity,
   marginByLot,
   marginBySeason,
@@ -1486,6 +1494,28 @@ test("WhatsApp: normaliza telefone e monta links", () => {
   ]);
   assert.ok(alerts.includes("Estoque baixo"));
   assert.ok(alerts.includes("Ureia"));
+});
+
+test("clima: códigos, rótulos e formatação", () => {
+  assert.equal(weatherKind(0), "clear");
+  assert.equal(weatherKind(2), "partly");
+  assert.equal(weatherKind(3), "cloudy");
+  assert.equal(weatherKind(45), "fog");
+  assert.equal(weatherKind(53), "drizzle");
+  assert.equal(weatherKind(63), "rain");
+  assert.equal(weatherKind(73), "snow");
+  assert.equal(weatherKind(81), "showers");
+  assert.equal(weatherKind(95), "storm");
+
+  assert.equal(weatherLabel(0), "Céu limpo");
+  assert.equal(weatherLabel(95), "Tempestade");
+  assert.equal(formatTemperature(24.6), "25°C");
+  assert.equal(formatRain(0), "0 mm");
+  assert.equal(formatRain(12.34), "12,3 mm");
+  assert.equal(weatherCacheKey("farm1"), "agro:weather:farm1");
+  assert.equal(dayLabel("2026-11-21", 0), "Hoje");
+  assert.equal(dayLabel("2026-11-22", 1), "Amanhã");
+  assert.equal(dayLabel("2026-11-23", 2), "seg.");
 });
 
 test("contábil: competência e caixa com partidas equilibradas", () => {
