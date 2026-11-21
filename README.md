@@ -2,7 +2,7 @@
 
 Gestão de fazenda **mista** (agricultura + pecuária) para o produtor brasileiro. Web (PWA), **offline-first**, multi-tenant.
 
-> **Status:** R0–R5 funcionais com cobrança manual · gateway de pagamento fora do escopo atual.
+> **Status:** R0–R5 funcionais · R6 iniciado (exportação contábil). Gateway de pagamento fora do escopo atual.
 > Nome de trabalho — identidade visual ainda não definida.
 
 ## O produto em uma frase
@@ -108,7 +108,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 74 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 75 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -163,7 +163,16 @@ R4 fechado: painel, alertas, relatórios, frota e vacinação programada.
 - **WhatsApp**: convite com telefone opcional abre a conversa com a mensagem e o link prontos; painel compartilha os alertas do dia; página de venda tem chamada direta.
 - Migrations `0016_billing.sql`, `0017_smart_billing.sql` (preço anual, recursos, recomendação, ciclo por organização e fatura), `0018_onboarding.sql` e `0019_platform_admin.sql`.
 
-R5 funcional com cobrança manual e WhatsApp por links. O gateway de pagamento fica fora deste escopo por decisão do produto. Próximo: R6 — integrações (clima, NDVI, contábil).
+R5 funcional com cobrança manual e WhatsApp por links. O gateway de pagamento fica fora deste escopo por decisão do produto.
+
+## R6 — integrações
+
+- **Contábil** (`/contabil`): livro de **competência** pelo vencimento e livro **caixa** pelo pagamento, com contas sugeridas, centro de custo, fazenda, conta bancária e CSV para o contador.
+- **Conferência**: débito e crédito totalizados lado a lado e indicação de “balanceado”.
+- **Conciliação**: atalho para o OFX já existente no financeiro.
+- Sem dependência externa nesta fatia: tudo é gerado no aparelho.
+
+Próximo: clima por fazenda, NDVI por talhão e aperfeiçoamento da conciliação contábil.
 
 ## Documentação
 

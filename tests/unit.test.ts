@@ -16,6 +16,13 @@ import {
 } from "../lib/dashboard";
 import { fleetSummary, machineSummary } from "../lib/fleet";
 import {
+  accrualJournal,
+  cashJournal,
+  filterJournalByMonth,
+  journalMonthOptions,
+  journalTotals,
+} from "../lib/accounting";
+import {
   dueVaccinations,
   vaccinationStatuses,
 } from "../lib/vaccination";
@@ -1479,4 +1486,109 @@ test("WhatsApp: normaliza telefone e monta links", () => {
   ]);
   assert.ok(alerts.includes("Estoque baixo"));
   assert.ok(alerts.includes("Ureia"));
+});
+
+test("contábil: competência e caixa com partidas equilibradas", () => {
+  const farms: LocalFarm[] = [
+    {
+      id: "farm1",
+      name: "Fazenda 1",
+      city: null,
+      state: null,
+      total_area_ha: null,
+    },
+  ];
+  const centers: LocalCostCenter[] = [
+    {
+      id: "center1",
+      name: "Lavoura",
+      farm_id: "farm1",
+      field_id: null,
+      lot_id: null,
+      season_label: "Soja 25/26",
+      kind: "field",
+    },
+  ];
+  const accounts: LocalFinanceAccount[] = [
+    {
+      id: "acc1",
+      name: "Conta principal",
+      kind: "bank",
+      opening_balance_cents: 0,
+      is_active: true,
+    },
+  ];
+  const base: LocalFinanceEntry = {
+    id: "e",
+    farm_id: "farm1",
+    cost_center_id: "center1",
+    account_id: "acc1",
+    kind: "payable",
+    status: "open",
+    description: "Conta",
+    amount_cents: 0,
+    due_date: "2026-12-10",
+    paid_at: null,
+    category: "Insumos",
+    notes: null,
+  };
+  const entries: LocalFinanceEntry[] = [
+    {
+      ...base,
+      id: "payable",
+      amount_cents: 150000,
+    },
+    {
+      ...base,
+      id: "receivable",
+      kind: "receivable",
+      status: "paid",
+      description: "Venda",
+      amount_cents: 300000,
+      due_date: "2026-11-20",
+      paid_at: "2026-11-20T12:00:00.000Z",
+    },
+    {
+      ...base,
+      id: "canceled",
+      status: "canceled",
+      amount_cents: 999,
+    },
+  ];
+  const input = { entries, farms, centers, accounts };
+
+  const accrual = accrualJournal(input);
+  assert.equal(accrual.length, 2);
+  const payable = accrual.find((row) => row.id === "payable");
+  const receivable = accrual.find((row) => row.id === "receivable");
+  assert.ok(payable);
+  assert.ok(receivable);
+  assert.equal(payable.debitAccount, "4.1.01 Despesas operacionais");
+  assert.equal(payable.creditAccount, "2.1.01 Fornecedores / contas a pagar");
+  assert.equal(receivable.debitAccount, "1.1.01 Clientes / contas a receber");
+  assert.equal(receivable.creditAccount, "3.1.01 Receitas");
+  assert.equal(receivable.farmName, "Fazenda 1");
+  assert.equal(receivable.centerName, "Lavoura");
+
+  const cash = cashJournal(input);
+  assert.equal(cash.length, 1);
+  assert.equal(cash[0].id, "receivable");
+  assert.equal(cash[0].date, "2026-11-20");
+  assert.equal(cash[0].debitAccount, "1.1.03 Caixa e bancos");
+  assert.equal(cash[0].creditAccount, "1.1.01 Clientes / contas a receber");
+  assert.equal(cash[0].bankAccount, "Conta principal");
+
+  assert.deepEqual(journalMonthOptions(input, "accrual"), [
+    "2026-12",
+    "2026-11",
+  ]);
+  assert.deepEqual(journalMonthOptions(input, "cash"), ["2026-11"]);
+
+  const filtered = filterJournalByMonth(accrual, "2026-12");
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].id, "payable");
+
+  const totals = journalTotals(accrual);
+  assert.equal(totals.debitCents, totals.creditCents);
+  assert.equal(totals.debitCents, 450000);
 });
