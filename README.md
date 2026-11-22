@@ -72,12 +72,26 @@ Abra `http://localhost:3000`. Credenciais do seed:
 Verificações:
 
 ```bash
-npm test          # hash de senha, sessão
+npm test          # 84 testes: domínio, sync, RLS e segurança
 npm run db:verify # migrations + isolamento RLS em Postgres (PGlite)
+npm audit         # dependências
 npm run build
 ```
 
 O banco local fica em `.pglite/` (ignorado pelo git). Para usar Postgres, defina `DATABASE_URL`.
+
+Para um smoke test local do build de produção com PGlite:
+
+```bash
+# somente para teste local; em produção use DATABASE_URL
+$env:ALLOW_PGLITE_PRODUCTION="1"
+$env:APP_URL="http://localhost:3005"
+$env:PORT="3005"
+npm start
+```
+
+Em produção, `DATABASE_URL` e `APP_URL` são obrigatórios. O processo falha de
+forma explícita se o banco embutido for usado sem a liberação de teste.
 
 ## O que já funciona no R0
 
@@ -108,7 +122,7 @@ Já existe a fundação do offline:
   - `POST /push` — lote idempotente de animal, lote, movimentação de animal, insumo, depósito, movimento de estoque, talhão, operação de campo, pesagem e diário, com resultado por item (`applied`, `duplicate`, `rejected`);
   - `org_id` opcional usa a organização ativa da sessão.
 - **Escopo no change feed**: a migration `0003_sync_scope.sql` impede que um membro restrito receba fazendas fora do seu escopo pelo sync.
-- **Testes**: 77 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
+- **Testes**: 84 casos; a suíte de caos cobre **15 dos 20 cenários** (os 5 restantes e o plano estão em `docs/14-caos.md`).
 
 Ainda falta para fechar o R1: os 5 cenários de caos dependentes de navegador/retenção de cursor.
 
@@ -180,6 +194,27 @@ Próximo: NDVI por talhão e aperfeiçoamento da conciliação contábil.
 ## Documentação
 
 Comece por [`docs/README.md`](docs/README.md). Ordem recomendada: visão → arquitetura → domínio → área específica.
+
+## Segurança
+
+O endurecimento defensivo, os controles, o checklist de produção e os riscos
+residuais estão em [`SECURITY.md`](SECURITY.md). O relatório da auditoria, com
+as provas de intrusão, está em
+[`docs/15-auditoria-seguranca.md`](docs/15-auditoria-seguranca.md). Resumo:
+
+- sessão opaca com scrypt, cookie `__Host-` e rate limit no login;
+- RLS por organização, fazenda e papel, com migrations aditivas `0020`–`0025`;
+- `app_client` sem leitura de `password_hash` e sem alteração de
+  `is_platform_admin`;
+- trigger que impede admin de rebaixar `owner`;
+- financeiro, custos, cobrança e equipe isolados por papel no banco e na UI;
+- change feed sem `token_hash`/`password_hash`;
+- CSP, HSTS e demais headers de segurança;
+- CSV sem execução de fórmula e redirects sem open redirect.
+
+Pendências de infraestrutura (documentadas, não fingidas): `FORCE ROW LEVEL
+SECURITY`, separação completa entre conexão de runtime e migration, rate limit
+distribuído e ciclo LGPD de exportação/exclusão.
 
 ## Time de agentes
 

@@ -116,6 +116,19 @@ test("cadastro por convite entra na organização sem criar organização órfã
   assert.equal(sessions[0].active_org_id, ORG);
 });
 
+test("segurança: change feed de convite não guarda hash do token", async () => {
+  const rows = await raw!.query<{ row_data: Record<string, unknown> | null }>(
+    "select row_data from change_log where table_name = 'invitation' and row_id = $1",
+    ["00000000-0000-4000-8000-000000000401"],
+  );
+  assert.ok(rows.length > 0);
+  for (const row of rows) {
+    if (row.row_data) {
+      assert.equal(Object.hasOwn(row.row_data, "token_hash"), false);
+    }
+  }
+});
+
 test("cadastro com convite de outro e-mail é recusado", async () => {
   const result = await signup(
     {

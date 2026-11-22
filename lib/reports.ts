@@ -85,7 +85,10 @@ export function dateTimeBr(value: string | null | undefined): string {
 }
 
 export function csvCell(value: string | number | null | undefined): string {
-  const text = value === null || value === undefined ? "" : String(value);
+  let text = value === null || value === undefined ? "" : String(value);
+  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) {
+    text = `'${text}`;
+  }
   if (
     text.includes(";") ||
     text.includes('"') ||

@@ -37,7 +37,14 @@ export async function getFarmById(
 export async function listTeam(userId: string, orgId: string) {
   return asUser(userId, (db) =>
     db
-      .select({ membership, user: appUser })
+      .select({
+        membership,
+        user: {
+          id: appUser.id,
+          email: appUser.email,
+          fullName: appUser.fullName,
+        },
+      })
       .from(membership)
       .innerJoin(appUser, eq(appUser.id, membership.userId))
       .where(

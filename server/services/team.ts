@@ -218,6 +218,15 @@ export async function acceptInvitation(
       let membershipId: string;
 
       if (existing) {
+        if (
+          existing.status === "removed" &&
+          (!existing.deletedAt || invite.createdAt <= existing.deletedAt)
+        ) {
+          throw new ServiceError(
+            "Seu acesso anterior foi removido. Peça um novo convite ao administrador.",
+          );
+        }
+
         membershipId = existing.id;
         await tx
           .update(membership)
@@ -309,6 +318,7 @@ export async function updateMemberRole(
           and(
             eq(membership.id, membershipId),
             eq(membership.orgId, orgId),
+            isNull(membership.deletedAt),
           ),
         )
         .limit(1);
@@ -316,6 +326,11 @@ export async function updateMemberRole(
       if (!target) throw new ServiceError("Membro não encontrado.");
       if (target.userId === userId) {
         throw new ServiceError("Você não pode alterar o próprio papel.");
+      }
+      if (target.role === "owner" && actor.role !== "owner") {
+        throw new ServiceError(
+          "Apenas o proprietário pode alterar o papel de outro proprietário.",
+        );
       }
       if (role === "owner" && actor.role !== "owner") {
         throw new ServiceError(

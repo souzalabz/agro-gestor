@@ -10,9 +10,9 @@ import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { eq } from "drizzle-orm";
 import { asUser, closeDb, getRaw } from "../db/pg";
-import { billingInvoice, field } from "../db/schema";
+import { billingInvoice, field, appUser, membership } from "../db/schema";
 import { createFarm } from "../server/services/farm";
-import { inviteMember } from "../server/services/team";
+import { inviteMember, updateMemberRole } from "../server/services/team";
 import {
   completeOnboarding,
   getOnboardingState,
@@ -29,6 +29,7 @@ const U1 = "00000000-0000-4000-8000-00000000a001";
 const U2 = "00000000-0000-4000-8000-00000000a002";
 const U3 = "00000000-0000-4000-8000-00000000a003";
 const U4 = "00000000-0000-4000-8000-00000000a004";
+const U5 = "00000000-0000-4000-8000-00000000a005";
 const O1 = "00000000-0000-4000-8000-00000000b001";
 const O2 = "00000000-0000-4000-8000-00000000b002";
 const O3 = "00000000-0000-4000-8000-00000000b003";
@@ -55,7 +56,8 @@ before(async () => {
       ('${U1}', 'b1@teste.local', 'x', 'Owner'),
       ('${U2}', 'b2@teste.local', 'x', 'Manager'),
       ('${U3}', 'b3@teste.local', 'x', 'Outro'),
-      ('${U4}', 'b4@teste.local', 'x', 'Owner Trial');
+      ('${U4}', 'b4@teste.local', 'x', 'Owner Trial'),
+      ('${U5}', 'b5@teste.local', 'x', 'Admin Org');
 
     insert into organization (id, name, slug, plan_code) values
       ('${O1}', 'Org Billing', 'org-billing', 'trial'),
@@ -66,7 +68,8 @@ before(async () => {
       ('00000000-0000-4000-8000-00000000c001', '${O1}', '${U1}', 'owner', 'active'),
       ('00000000-0000-4000-8000-00000000c002', '${O1}', '${U2}', 'manager', 'active'),
       ('00000000-0000-4000-8000-00000000c003', '${O2}', '${U3}', 'owner', 'active'),
-      ('00000000-0000-4000-8000-00000000c004', '${O3}', '${U4}', 'owner', 'active');
+      ('00000000-0000-4000-8000-00000000c004', '${O3}', '${U4}', 'owner', 'active'),
+      ('00000000-0000-4000-8000-00000000c005', '${O1}', '${U5}', 'admin', 'active');
 
     update app_user set is_platform_admin = true where id = '${U1}';
   `);
@@ -87,7 +90,7 @@ test("billing: visão de plano, troca e fatura manual", async () => {
   const before = await getBillingOverview(U1, O1);
   assert.equal(before.organization.planCode, "trial");
   assert.equal(before.organization.status, "trial");
-  assert.equal(before.usage.users, 2);
+  assert.equal(before.usage.users, 3);
   assert.equal(before.plans.length, 3);
   assert.equal(before.invoices.length, 0);
 
@@ -148,10 +151,15 @@ test("billing: gerente não troca plano nem escreve fatura", async () => {
 });
 
 test("billing: leitura isolada por organização", async () => {
-  const own = await asUser(U2, (db) =>
+  const own = await asUser(U1, (db) =>
     db.select().from(billingInvoice).where(eq(billingInvoice.orgId, O1)),
   );
   assert.equal(own.length, 2);
+
+  const manager = await asUser(U2, (db) =>
+    db.select().from(billingInvoice).where(eq(billingInvoice.orgId, O1)),
+  );
+  assert.equal(manager.length, 0);
 
   const foreign = await asUser(U3, (db) =>
     db.select().from(billingInvoice).where(eq(billingInvoice.orgId, O1)),
@@ -257,4 +265,57 @@ test("admin: somente platform admin acessa a visão cross-org", async () => {
   assert.ok(overview.totals.users >= 4);
   assert.ok(overview.totals.active >= 1);
   assert.ok(overview.openInvoices.count >= 1);
+});
+
+test("segurança: admin não rebaixa owner e app_client não altera platform admin", async () => {
+  const demote = await updateMemberRole(
+    U5,
+    O1,
+    "00000000-0000-4000-8000-00000000c001",
+    "manager",
+  );
+  assert.equal(demote.ok, false);
+  if (!demote.ok) {
+    assert.match(demote.error, /proprietário/i);
+  }
+
+  const profile = await asUser(U1, (db) =>
+    db
+      .update(appUser)
+      .set({ fullName: "Owner Seguro" })
+      .where(eq(appUser.id, U1)),
+  );
+  assert.ok(profile);
+
+  await assert.rejects(
+    asUser(U1, (db) =>
+      db
+        .update(appUser)
+        .set({ isPlatformAdmin: false })
+        .where(eq(appUser.id, U1)),
+    ),
+  );
+
+  await assert.rejects(
+    asUser(U5, (db) =>
+      db
+        .update(membership)
+        .set({ role: "manager" })
+        .where(
+          eq(
+            membership.id,
+            "00000000-0000-4000-8000-00000000c001",
+          ),
+        ),
+    ),
+  );
+
+  await assert.rejects(
+    asUser(U2, (db) =>
+      db
+        .select({ hash: appUser.passwordHash })
+        .from(appUser)
+        .limit(1),
+    ),
+  );
 });

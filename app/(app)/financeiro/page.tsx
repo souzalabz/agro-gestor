@@ -2,11 +2,26 @@ import Link from "next/link";
 import { FinanceClient } from "@/components/finance/finance-client";
 import { PageHeader } from "@/components/page-header";
 import { requireSession } from "@/lib/auth";
-import { canManageFinance } from "@/lib/rbac";
+import { canManageFinance, canViewFinance } from "@/lib/rbac";
 
 export default async function FinancePage() {
   const session = await requireSession();
-  if (!session.active) return null;
+  const active = session.active;
+  if (!active) return null;
+
+  if (!canViewFinance(active.membership.role)) {
+    return (
+      <div>
+        <PageHeader
+          title="Financeiro"
+          description="Contas a pagar e receber, caixa e centros de custo."
+        />
+        <p className="text-sm text-muted">
+          Seu papel não permite acessar o financeiro.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -23,7 +38,7 @@ export default async function FinancePage() {
         }
       />
       <FinanceClient
-        canManage={canManageFinance(session.active.membership.role)}
+        canManage={canManageFinance(active.membership.role)}
       />
     </div>
   );

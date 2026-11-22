@@ -8,6 +8,8 @@ import {
   startSessionCookie,
 } from "@/lib/auth";
 import type { FormState } from "@/lib/form";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { safeIp, safeNextPath } from "@/lib/safe-redirect";
 import { loginSchema, signupSchema, inviteSignupSchema } from "@/lib/validation";
 import { login, logout, signup } from "@/server/services/auth";
 
@@ -16,8 +18,14 @@ function text(formData: FormData, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
-function safeNext(value: string): string {
-  return value.startsWith("/") && !value.startsWith("//") ? value : "/painel";
+async function clientIp(): Promise<string> {
+  const headerStore = await headers();
+  const forwarded = headerStore.get("x-forwarded-for");
+  const ip =
+    safeIp(forwarded?.split(",")[0]) ??
+    safeIp(headerStore.get("x-real-ip")) ??
+    "unknown";
+  return ip.slice(0, 120);
 }
 
 export async function signupAction(
@@ -40,6 +48,20 @@ export async function signupAction(
     return { error: parsed.error.issues[0]?.message ?? "Confira os dados." };
   }
 
+  const ip = await clientIp();
+  const signupLimit = checkRateLimit(
+    `signup:ip:${ip}`,
+    5,
+    60 * 60 * 1000,
+  );
+  if (!signupLimit.allowed) {
+    return {
+      error: `Muitas contas criadas deste local. Tente novamente em ${Math.ceil(
+        signupLimit.retryAfterSeconds / 60,
+      )} minuto(s).`,
+    };
+  }
+
   const data = parsed.data as {
     fullName: string;
     email: string;
@@ -47,12 +69,16 @@ export async function signupAction(
     orgName?: string;
   };
 
-  const result = await signup(data, inviteToken || undefined);
+  const headerStore = await headers();
+  const result = await signup(data, inviteToken || undefined, {
+    userAgent: headerStore.get("user-agent"),
+    ip,
+  });
   if (!result.ok) return { error: result.error };
 
   await startSessionCookie(result.token);
   const next = text(formData, "next");
-  redirect(next ? safeNext(next) : inviteToken ? "/painel" : "/comecar");
+  redirect(next ? safeNextPath(next) : inviteToken ? "/painel" : "/comecar");
 }
 
 export async function loginAction(
@@ -69,12 +95,35 @@ export async function loginAction(
   }
 
   const headerStore = await headers();
-  const result = await login(parsed.data, headerStore.get("user-agent"));
+  const ip = await clientIp();
+  const ipLimit = checkRateLimit(`login:ip:${ip}`, 20, 10 * 60 * 1000);
+  const emailLimit = checkRateLimit(
+    `login:email:${parsed.data.email}`,
+    5,
+    10 * 60 * 1000,
+  );
+  if (!ipLimit.allowed || !emailLimit.allowed) {
+    const seconds = Math.max(
+      ipLimit.retryAfterSeconds,
+      emailLimit.retryAfterSeconds,
+    );
+    return {
+      error: `Muitas tentativas de login. Tente novamente em ${Math.ceil(
+        seconds / 60,
+      )} minuto(s).`,
+    };
+  }
+
+  const result = await login(
+    parsed.data,
+    headerStore.get("user-agent"),
+    ip,
+  );
 
   if (!result.ok) return { error: result.error };
 
   await startSessionCookie(result.token);
-  redirect(safeNext(text(formData, "next")));
+  redirect(safeNextPath(text(formData, "next")));
 }
 
 export async function logoutAction(): Promise<void> {

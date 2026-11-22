@@ -2,12 +2,15 @@
   "name": "agrogestor",
   "version": "0.1.0",
   "private": true,
+  "overrides": {
+    "postcss": "8.5.33"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --conditions=react-server --import tsx --test tests/unit.test.ts tests/sync.test.ts tests/onboarding.test.ts tests/chaos.test.ts tests/offline-chaos.test.ts tests/reports.test.ts tests/billing.test.ts",
+    "test": "node --conditions=react-server --import tsx --test tests/unit.test.ts tests/sync.test.ts tests/onboarding.test.ts tests/chaos.test.ts tests/offline-chaos.test.ts tests/reports.test.ts tests/billing.test.ts tests/security.test.ts",
     "db:migrate": "tsx db/migrate.ts",
     "db:seed": "tsx db/seed.ts",
     "db:promote-admin": "tsx db/promote-admin.ts",

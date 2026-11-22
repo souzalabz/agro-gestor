@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/auth";
 import type { FormState } from "@/lib/form";
+import { safeHost, safeNextPath } from "@/lib/safe-redirect";
 import { assignableRoleSchema, inviteSchema } from "@/lib/validation";
 import { setActiveOrg } from "@/server/services/org";
 import {
@@ -22,18 +23,43 @@ function text(formData: FormData, key: string): string {
 }
 
 function safeNext(value: string): string {
-  return value.startsWith("/") && !value.startsWith("//") ? value : "/painel";
+  return safeNextPath(value);
 }
 
 async function appOrigin(): Promise<string> {
-  const configured = process.env.APP_URL;
-  if (configured) return configured.replace(/\/$/, "");
+  const configured = (
+    process.env.APP_URL ??
+    process.env.NEXT_PUBLIC_APP_URL ??
+    ""
+  ).trim();
+  if (configured) {
+    try {
+      const url = new URL(configured);
+      if (url.protocol === "https:" || url.protocol === "http:") {
+        return url.origin;
+      }
+    } catch {
+      // Cai para a origem da requisição sanitizada.
+    }
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "APP_URL é obrigatório em produção para gerar links de convite seguros.",
+    );
+  }
 
   const headerStore = await headers();
-  const host = headerStore.get("host") ?? "localhost:3000";
+  const host = safeHost(headerStore.get("host")) ?? "localhost:3000";
+  const forwarded = headerStore.get("x-forwarded-proto");
   const proto =
-    headerStore.get("x-forwarded-proto") ??
-    (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");
+    forwarded === "http"
+      ? "http"
+      : forwarded === "https"
+        ? "https"
+        : host.startsWith("localhost") || host.startsWith("127.")
+          ? "http"
+          : "https";
   return `${proto}://${host}`;
 }
 

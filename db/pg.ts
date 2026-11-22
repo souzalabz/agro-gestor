@@ -3,6 +3,7 @@ import { drizzle as drizzlePglite, type PgliteDatabase } from "drizzle-orm/pglit
 import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
 import { PGlite } from "@electric-sql/pglite";
 import { Pool } from "pg";
+import { databaseConfigError } from "../lib/db-env";
 import * as schema from "./schema";
 
 /**
@@ -34,6 +35,11 @@ interface Runtime {
 const globalRef = globalThis as typeof globalThis & {
   __agroRuntime?: Runtime;
 };
+
+function assertProductionDatabase() {
+  const error = databaseConfigError(process.env);
+  if (error) throw new Error(error);
+}
 
 function createPglite(): Runtime {
   const client = new PGlite(process.env.PGLITE_DIR ?? ".pglite");
@@ -73,6 +79,7 @@ function createPostgres(): Runtime {
 }
 
 export function getRuntime(): Runtime {
+  assertProductionDatabase();
   globalRef.__agroRuntime ??= process.env.DATABASE_URL
     ? createPostgres()
     : createPglite();

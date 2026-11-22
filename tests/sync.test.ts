@@ -1448,6 +1448,54 @@ test("relatório agendado sincroniza, avança e desativa", async () => {
   );
 });
 
+test("RBAC: financeiro e centro de outra fazenda não vazam no sync", async () => {
+  const centerId = "00000000-0000-4000-8000-000000009301";
+  const created = await pushMutations(U1, O1, [
+    {
+      client_mutation_id: "00000000-0000-4000-8000-000000009302",
+      entity: "cost_center",
+      op: "insert",
+      payload: {
+        id: centerId,
+        farm_id: F3,
+        name: "Centro Fazenda 3",
+        kind: "general",
+      },
+    },
+  ]);
+  assert.equal(created[0].status, "applied");
+
+  const worker = await bootstrapPackage(U3, O1);
+  assert.equal(worker.finance_accounts.length, 0);
+  assert.equal(worker.finance_entries.length, 0);
+  assert.equal(worker.cost_centers.length, 0);
+  assert.equal(worker.bank_transactions.length, 0);
+
+  const workerPull = await pullChanges(U3, O1, 0, null, 2500);
+  assert.equal(
+    workerPull.changes.some((change) =>
+      [
+        "finance_account",
+        "finance_entry",
+        "cost_center",
+        "bank_transaction",
+        "carcass_yield",
+        "report_schedule",
+        "invitation",
+        "membership",
+        "membership_farm",
+      ].includes(change.table),
+    ),
+    false,
+  );
+
+  const restricted = await bootstrapPackage(U4, O1);
+  assert.equal(
+    restricted.cost_centers.some((row) => row.id === centerId),
+    false,
+  );
+});
+
 test("pull entrega o change feed em ordem e apenas da organização", async () => {
   const page = await pullChanges(U1, O1, 0, null, 500);
 

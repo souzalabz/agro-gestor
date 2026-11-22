@@ -16,7 +16,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { removeMemberAction, updateRoleAction } from "@/app/actions/team";
 import { requireSession } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
-import { ASSIGNABLE_ROLES, ROLE_LABELS, canManageTeam } from "@/lib/rbac";
+import { ASSIGNABLE_ROLES, ROLE_LABELS, canManageTeam, canViewTeam } from "@/lib/rbac";
 import { listPendingInvitations, listTeam } from "@/server/queries";
 
 export default async function TeamPage() {
@@ -26,6 +26,20 @@ export default async function TeamPage() {
 
   const orgId = active.membership.orgId;
   const canManage = canManageTeam(active.membership.role);
+
+  if (!canViewTeam(active.membership.role)) {
+    return (
+      <div>
+        <PageHeader
+          title="Equipe"
+          description="Quem tem acesso a esta organização e com qual papel."
+        />
+        <p className="text-sm text-muted">
+          Seu papel não permite consultar a equipe.
+        </p>
+      </div>
+    );
+  }
 
   const [team, invites] = await Promise.all([
     listTeam(session.user.id, orgId),

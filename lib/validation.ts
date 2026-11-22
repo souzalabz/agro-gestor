@@ -43,7 +43,7 @@ export const signupSchema = z.object({
   email: emailRequired,
   password: z
     .string()
-    .min(8, "A senha precisa ter pelo menos 8 caracteres.")
+    .min(10, "A senha precisa ter pelo menos 10 caracteres.")
     .max(200, "Senha muito longa."),
   orgName: z
     .string()

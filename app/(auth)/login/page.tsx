@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LoginForm } from "@/components/auth/login-form";
+import { safeNextPath } from "@/lib/safe-redirect";
 
 export const metadata: Metadata = { title: "Entrar — AgroGestor" };
 
@@ -9,6 +10,7 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string }>;
 }) {
   const params = await searchParams;
+  const next = params.next ? safeNextPath(params.next, "") : "";
 
   return (
     <div>
@@ -16,7 +18,7 @@ export default async function LoginPage({
       <p className="mt-1 mb-6 text-sm text-muted">
         Use o e-mail cadastrado na sua organização.
       </p>
-      <LoginForm next={params.next} />
+      <LoginForm next={next || undefined} />
     </div>
   );
 }

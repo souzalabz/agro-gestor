@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { pushMutations, pushSchema } from "@/server/services/sync";
 
 function fail(code: string, message: string, status: number) {
@@ -10,6 +11,23 @@ export async function POST(request: Request) {
   const session = await getSession();
   if (!session) {
     return fail("UNAUTHENTICATED", "Faça login para sincronizar.", 401);
+  }
+
+  const rate = checkRateLimit(
+    `sync:push:${session.user.id}`,
+    120,
+    60 * 1000,
+  );
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: { code: "RATE_LIMITED", message: "Muitos envios. Aguarde." } },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
+    );
+  }
+
+  const declaredLength = Number(request.headers.get("content-length") ?? 0);
+  if (Number.isFinite(declaredLength) && declaredLength > 1_000_000) {
+    return fail("PAYLOAD_TOO_LARGE", "Lote maior que o permitido.", 413);
   }
 
   let body: unknown;

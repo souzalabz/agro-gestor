@@ -2358,6 +2358,21 @@ export async function syncNow(): Promise<SyncSnapshot> {
   return snapshot;
 }
 
+function clearLocalCaches() {
+  if (typeof window === "undefined") return;
+  try {
+    const storage = window.localStorage;
+    for (let index = storage.length - 1; index >= 0; index -= 1) {
+      const key = storage.key(index);
+      if (key?.startsWith("agro:weather:")) {
+        storage.removeItem(key);
+      }
+    }
+  } catch {
+    // Armazenamento indisponível (modo privado/política); não há o que limpar.
+  }
+}
+
 export async function clearOfflineData(): Promise<void> {
   if (typeof window === "undefined") return;
   const db = getOfflineDb();
@@ -2391,6 +2406,7 @@ export async function clearOfflineData(): Promise<void> {
       db.outbox.clear(),
       db.meta.clear(),
     ]);
+    clearLocalCaches();
   } finally {
     clearing = false;
   }
@@ -2423,6 +2439,7 @@ export async function resetLocalData(): Promise<SyncSnapshot> {
     db.reportSchedules.clear(),
     db.notes.clear(),
   ]);
+  clearLocalCaches();
   await db.meta.put({ key: "lastSeq", value: "0" });
   return syncNow();
 }

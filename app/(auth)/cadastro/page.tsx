@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Alert } from "@/components/ui/alert";
 import { SignupForm } from "@/components/auth/signup-form";
+import { safeNextPath } from "@/lib/safe-redirect";
 import { getInvitationPreview } from "@/server/services/team";
 
 export const metadata: Metadata = { title: "Criar conta — AgroGestor" };
@@ -11,6 +12,7 @@ export default async function SignupPage({
   searchParams: Promise<{ next?: string; convite?: string }>;
 }) {
   const params = await searchParams;
+  const next = params.next ? safeNextPath(params.next, "") : "";
 
   const preview = params.convite
     ? await getInvitationPreview(params.convite)
@@ -40,7 +42,7 @@ export default async function SignupPage({
       ) : null}
 
       <SignupForm
-        next={params.next}
+        next={next || undefined}
         inviteToken={inviteValid ? params.convite : undefined}
         inviteOrgName={inviteValid ? preview.orgName : undefined}
       />

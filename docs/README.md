@@ -19,11 +19,19 @@ Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qu
 | — | `12-plano-implementacao-r0.md` | Ordem de execução, arquivos, aceite e riscos do R0 | ✅ |
 | — | `13-decisoes-abertas.md` | Perguntas pendentes, recomendações e prazos | ✅ |
 | — | `14-caos.md` | Matriz dos 20 cenários de caos e cobertura automatizada | ✅ |
+| — | `15-auditoria-seguranca.md` | Auditoria defensiva, correções e riscos residuais | ✅ |
 | — | `glossario.md` | Vocabulário do campo (fonte para UI) | ✅ |
 | — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | ✅ |
 | — | `adr/` | Decisões arquiteturais registradas | ✅ |
+| — | [`../SECURITY.md`](../SECURITY.md) | Controles, checklist de produção e riscos residuais | ✅ |
 | — | `db/0001_r0.sql` | Migration canônica do R0 (schema + RLS + auditoria) | ✅ |
 | — | `db/0019_platform_admin.sql` | Admin interno por usuário de plataforma (R5) | ✅ |
+| — | `db/0025_change_log_secrets.sql` | Segredos fora do change feed (endurecimento) | ✅ |
+| — | `db/0024_change_log_team_roles.sql` | Equipe fora do change feed por papel (endurecimento) | ✅ |
+| — | `db/0023_billing_read_roles.sql` | Faturas restritas a owner/admin (endurecimento) | ✅ |
+| — | `db/0022_rls_hardening.sql` | Colunas de `app_user` e RLS por papel (endurecimento) | ✅ |
+| — | `db/0021_owner_role_guard.sql` | Trigger de proteção do papel de owner (endurecimento) | ✅ |
+| — | `db/0020_app_user_column_grants.sql` | `app_client` só atualiza nome/telefone (endurecimento) | ✅ |
 | — | `db/0018_onboarding.sql` | Conclusão do onboarding guiado (R5) | ✅ |
 | — | `db/0017_smart_billing.sql` | Preço anual, recursos e recomendação de planos (R5) | ✅ |
 | — | `db/0016_billing.sql` | Faturas manuais da assinatura e RLS (R5) | ✅ |

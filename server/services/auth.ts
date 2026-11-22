@@ -24,6 +24,8 @@ type AuthResult =
   | { ok: true; token: string }
   | { ok: false; error: string };
 
+const DUMMY_PASSWORD_HASH = `scrypt$32768$8$1$${"00".repeat(16)}$${"00".repeat(64)}`;
+
 function slugify(name: string): string {
   const base = name
     .normalize("NFD")
@@ -53,6 +55,7 @@ export async function createSession(
   userId: string,
   activeOrgId: string | null,
   userAgent?: string | null,
+  ip?: string | null,
 ): Promise<string> {
   const token = createSessionToken();
   await getDb()
@@ -63,6 +66,7 @@ export async function createSession(
       tokenHash: hashToken(token),
       activeOrgId,
       userAgent: userAgent ?? null,
+      ip: ip && ip !== "unknown" ? ip : null,
       expiresAt: sessionExpiryFromNow(),
     });
   return token;
@@ -76,6 +80,7 @@ export async function signup(
     orgName?: string;
   },
   inviteToken?: string,
+  meta?: { userAgent?: string | null; ip?: string | null },
 ): Promise<AuthResult> {
   const db = getDb();
   const email = input.email.toLowerCase();
@@ -89,7 +94,8 @@ export async function signup(
   if (existing.length > 0) {
     return {
       ok: false,
-      error: "Já existe uma conta com este e-mail. Entre para continuar.",
+      error:
+        "Não foi possível criar a conta com este e-mail. Se já tem conta, entre; senão use outro e-mail.",
     };
   }
 
@@ -180,17 +186,28 @@ export async function signup(
       await db.delete(appUser).where(eq(appUser.id, userId));
       return { ok: false, error: accepted.error };
     }
-    const token = await createSession(userId, accepted.orgId, null);
+    const token = await createSession(
+      userId,
+      accepted.orgId,
+      meta?.userAgent,
+      meta?.ip,
+    );
     return { ok: true, token };
   }
 
-  const token = await createSession(userId, createdOrgId!, null);
+  const token = await createSession(
+    userId,
+    createdOrgId!,
+    meta?.userAgent,
+    meta?.ip,
+  );
   return { ok: true, token };
 }
 
 export async function login(
   input: { email: string; password: string },
   userAgent?: string | null,
+  ip?: string | null,
 ): Promise<AuthResult> {
   const db = getDb();
   const genericError = {
@@ -204,7 +221,10 @@ export async function login(
     .where(eq(appUser.email, input.email.toLowerCase()))
     .limit(1);
 
-  if (rows.length === 0) return genericError;
+  if (rows.length === 0) {
+    await verifyPassword(input.password, DUMMY_PASSWORD_HASH);
+    return genericError;
+  }
 
   const user = rows[0];
   const valid = await verifyPassword(input.password, user.passwordHash);
@@ -226,6 +246,7 @@ export async function login(
     user.id,
     memberships[0]?.orgId ?? null,
     userAgent,
+    ip,
   );
 
   await db

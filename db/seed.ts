@@ -3,6 +3,13 @@ import { getRaw } from "./pg";
 import { hashPassword } from "../lib/password";
 
 async function main() {
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_SEED !== "1") {
+    console.error(
+      "Seed de demonstração bloqueado em produção. Use ALLOW_DEMO_SEED=1 apenas em ambiente controlado.",
+    );
+    process.exit(1);
+  }
+
   const raw = getRaw();
 
   const ownerEmail = "demo@agrogestor.app";

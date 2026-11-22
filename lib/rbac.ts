@@ -63,6 +63,18 @@ export function canManageFinance(role: Role): boolean {
   );
 }
 
+export function canViewFinance(role: Role): boolean {
+  return canManageFinance(role) || role === "readonly";
+}
+
+export function canViewTeam(role: Role): boolean {
+  return role === "owner" || role === "admin" || role === "manager";
+}
+
+export function canViewBilling(role: Role): boolean {
+  return role === "owner" || role === "admin";
+}
+
 export function canManageFleet(role: Role): boolean {
   return role === "owner" || role === "admin" || role === "manager";
 }

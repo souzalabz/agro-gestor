@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSession } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import type {
   WeatherCurrent,
   WeatherDay,
@@ -49,6 +50,7 @@ async function resolvePlace(
   const response = await fetch(url, {
     next: { revalidate: 86_400 },
     headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(8000),
   });
   if (!response.ok) return null;
 
@@ -89,6 +91,7 @@ async function fetchForecast(place: WeatherPlace): Promise<WeatherResponse> {
   const response = await fetch(url, {
     next: { revalidate: 1800 },
     headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(8000),
   });
   if (!response.ok) throw new Error(`forecast ${response.status}`);
 
@@ -127,6 +130,17 @@ export async function GET(request: NextRequest) {
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  }
+
+  const rate = checkRateLimit(`weather:${session.user.id}`, 30, 60 * 1000);
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "RATE_LIMITED" },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rate.retryAfterSeconds) },
+      },
+    );
   }
 
   const { searchParams } = new URL(request.url);

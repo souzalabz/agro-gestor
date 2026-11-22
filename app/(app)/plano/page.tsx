@@ -2,13 +2,27 @@ import Link from "next/link";
 import { BillingClient } from "@/components/billing/billing-client";
 import { PageHeader } from "@/components/page-header";
 import { requireSession } from "@/lib/auth";
-import { canManageOrg } from "@/lib/rbac";
+import { canManageOrg, canViewBilling } from "@/lib/rbac";
 import { getBillingOverview } from "@/server/services/billing";
 
 export default async function BillingPage() {
   const session = await requireSession();
   const active = session.active;
   if (!active) return null;
+
+  if (!canViewBilling(active.membership.role)) {
+    return (
+      <div>
+        <PageHeader
+          title="Plano e cobrança"
+          description="Assinatura, uso e faturas."
+        />
+        <p className="text-sm text-muted">
+          Seu papel não permite acessar a cobrança.
+        </p>
+      </div>
+    );
+  }
 
   const overview = await getBillingOverview(
     session.user.id,

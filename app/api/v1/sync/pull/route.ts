@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
 import { MAX_PULL_LIMIT, pullChanges } from "@/server/services/sync";
 
 function fail(code: string, message: string, status: number) {
@@ -10,6 +11,18 @@ export async function GET(request: Request) {
   const session = await getSession();
   if (!session) {
     return fail("UNAUTHENTICATED", "Faça login para sincronizar.", 401);
+  }
+
+  const rate = checkRateLimit(
+    `sync:pull:${session.user.id}`,
+    180,
+    60 * 1000,
+  );
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: { code: "RATE_LIMITED", message: "Muitas leituras. Aguarde." } },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
+    );
   }
 
   const url = new URL(request.url);

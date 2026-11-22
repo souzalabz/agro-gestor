@@ -75,7 +75,7 @@ export function SignupForm({
       <Field
         label="Senha"
         htmlFor="password"
-        hint="Pelo menos 8 caracteres."
+        hint="Pelo menos 10 caracteres."
         required
       >
         <Input
@@ -83,7 +83,7 @@ export function SignupForm({
           name="password"
           type="password"
           autoComplete="new-password"
-          minLength={8}
+          minLength={10}
           required
         />
       </Field>

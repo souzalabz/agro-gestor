@@ -6,13 +6,13 @@ export function uuidv7(): string {
   const bytes = new Uint8Array(16);
   const source = globalThis.crypto;
 
-  if (source && "getRandomValues" in source) {
-    source.getRandomValues(bytes);
-  } else {
-    for (let index = 0; index < bytes.length; index += 1) {
-      bytes[index] = Math.floor(Math.random() * 256);
-    }
+  if (!source || !("getRandomValues" in source)) {
+    throw new Error(
+      "Criptografia indisponível neste navegador; não é seguro gerar identificadores.",
+    );
   }
+
+  source.getRandomValues(bytes);
 
   const timestamp = Date.now();
   bytes[0] = Math.floor(timestamp / 2 ** 40) & 0xff;
