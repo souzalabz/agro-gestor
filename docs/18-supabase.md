@@ -46,8 +46,15 @@ O `db:doctor` mostra `rolsuper`, `rolbypassrls` e `rolcreaterole`. O projeto
 precisa que o papel de bootstrap consiga criar `app_client` e `app_service` com
 `BYPASSRLS`.
 
-Se `create role ... bypassrls` falhar, **pare**. Não remova RLS para “fazer
-funcionar”; nesse caso use a VPS (guia 16) ou abra suporte no Supabase.
+Faça um teste seguro no SQL Editor, como `postgres`:
+
+```sql
+create role app_service_probe nologin bypassrls;
+drop role app_service_probe;
+```
+
+Se esse teste falhar, **pare**. Não remova RLS para “fazer funcionar”; nesse caso
+use a VPS (guia 16) ou abra suporte no Supabase.
 
 ## 4. Aplicar migrations
 

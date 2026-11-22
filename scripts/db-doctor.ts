@@ -126,6 +126,11 @@ async function main() {
       "Aviso: o papel postgres não tem CREATEROLE; o bootstrap de app_client/app_service pode falhar.",
     );
   }
+  if (postgres && !postgres.rolsuper) {
+    console.warn(
+      "Aviso: postgres não é superuser. Confirme que o provedor permite CREATE ROLE ... BYPASSRLS (teste do guia Supabase).",
+    );
+  }
   if (row.ssl === false) {
     console.warn(
       "Aviso: conexão sem TLS. Use TLS para banco remoto (Vercel/Supabase).",
