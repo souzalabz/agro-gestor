@@ -70,6 +70,30 @@ As migrations criam:
 Se o Supabase já tiver tabelas em `public`, as migrations não removem nada; elas
 criam as tabelas do AgroGestor. Não rode `db:seed` em produção.
 
+### 4.1 Fechar a API automática do Supabase
+
+O Supabase expõe o schema `public` via PostgREST para os papéis `anon` e
+`authenticated`. O AgroGestor não usa essa API; ele fala Postgres direto. Para
+reduzir superfície, rode como `postgres`:
+
+```sql
+revoke all on all tables in schema public from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
+revoke all on all functions in schema public from anon, authenticated;
+revoke all on all tables in schema app from anon, authenticated;
+revoke all on all functions in schema app from anon, authenticated;
+
+alter default privileges for role postgres in schema public
+  revoke all on tables from anon, authenticated;
+alter default privileges for role postgres in schema public
+  revoke all on sequences from anon, authenticated;
+alter default privileges for role postgres in schema public
+  revoke all on functions from anon, authenticated;
+```
+
+As tabelas já têm RLS e as policies são para `app_client`; isso é defesa em
+profundidade caso alguém use a URL/anon key do Supabase por engano.
+
 ## 5. Criar o usuário de runtime
 
 No **SQL Editor** do Supabase, conectado como `postgres`:
