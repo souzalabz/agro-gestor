@@ -158,8 +158,8 @@ DATABASE_URL='postgres://agro_migrator:SENHA@db.seudominio.com:5432/agrogestor?s
    base64 -w0 ca-postgres.pem
    ```
 
-   **Não defina** `ALLOW_PGLITE_PRODUCTION`, `PGLITE_DIR` nem rode `db:seed` na
-   produção.
+   **Não defina** `PGLITE_DIR` nem rode `db:seed` na produção. O runtime não usa
+   PGlite; ele existe apenas nos testes.
 
 6. Faça o deploy. Se o primeiro deploy ocorrer antes de você saber a URL, use a
    URL gerada pela Vercel em `APP_URL` e faça um novo deploy. Convites usam essa

@@ -6,7 +6,7 @@
 ## 0. Premissas
 
 1. Projeto Next.js 15 já criado neste diretório (scaffold oficial).
-2. **PGlite** para dev/testes (sem Docker); Postgres gerenciado em produção.
+2. **Postgres** no runtime (VPS/Supabase); **PGlite** apenas nos testes automatizados.
 3. O SQL canônico vive em `docs/db/` e é **validado no CI** por `npm run db:verify`.
 4. Drizzle é usado para consultas tipadas; **migrações continuam em SQL** (runner próprio, não drizzle-kit), para manter RLS, triggers e grants explícitos.
 5. Nenhum arquivo existente é removido. Evolução por migrations aditivas.
@@ -15,7 +15,7 @@
 
 ```
 db/
-  pg.ts             cliente PGlite (dev) / pg (prod), singleton, raw client
+  pg.ts             cliente pg (runtime) / PGlite tardio (testes), singleton, raw client
   schema.ts         definição Drizzle espelhando docs/db
   migrate.ts        runner: aplica docs/db/*.sql e registra em app_migration
   seed.ts           demonstração idempotente

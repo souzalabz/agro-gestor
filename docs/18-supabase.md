@@ -174,7 +174,7 @@ Notas:
 - Se aparecer erro de certificado, use `sslmode=require` temporariamente e
   investigue a cadeia; não desligue TLS.
 - Não use o usuário `postgres` na Vercel.
-- Não defina `ALLOW_PGLITE_PRODUCTION`.
+- Não defina `PGLITE_DIR`; o runtime não usa PGlite.
 
 Migrations e import **não** rodam no build da Vercel. Execute-os antes, pela
 máquina local ou por um job separado com a conexão de sessão.

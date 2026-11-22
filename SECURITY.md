@@ -78,7 +78,8 @@ Prazo interno sugerido: triagem em 2 dias úteis; correção de falha crítica e
 ```bash
 npm audit --audit-level=high   # dependências
 npm test                       # 84 testes, incluindo segurança e RLS
-npm run db:verify              # migrations + isolamento e guards em PGlite
+npm run db:verify              # migrations + isolamento e guards em PGlite efêmero
+npm run db:doctor              # com DATABASE_URL real: papéis, SSL, migrations e RLS
 npx tsc --noEmit
 npm run lint
 npm run build
@@ -101,8 +102,8 @@ Casos de segurança cobertos por teste:
 
 Obrigatório:
 
-- [ ] `DATABASE_URL` apontando para Postgres gerenciado; PGlite é somente
-      desenvolvimento. O processo falha de forma explícita sem `DATABASE_URL`.
+- [ ] `DATABASE_URL` apontando para Postgres; o runtime não tem fallback PGlite.
+      O processo falha de forma explícita sem `DATABASE_URL`.
 - [ ] `APP_URL` com HTTPS público (links de convite).
 - [ ] Se o banco não estiver em loopback, TLS com `DATABASE_SSL=verify-full` e
       `DATABASE_CA_CERT_FILE`; porta 5432 fechada para a internet.
@@ -143,9 +144,9 @@ Recomendado:
    `app_service`/webhook com auditoria e reautenticação.
 5. **LGPD incompleta.** Exportação, exclusão/anonimização, consentimento e
    retenção ainda não estão implementados; ver `docs/04-seguranca-lgpd.md`.
-6. **PGlite é superuser.** Testes que não fazem `SET ROLE` passam por bypass;
-   `db:verify` cobre o caminho `app_client`, mas a suíte não prova todos os
-   cenários de um Postgres real.
+6. **PGlite é superuser nos testes.** `db:verify` cobre o caminho `app_client`,
+   mas a suíte não prova todos os cenários de um Postgres real. Teste também no
+   Supabase/VPS antes de produção.
 
 ## Histórico de endurecimento
 

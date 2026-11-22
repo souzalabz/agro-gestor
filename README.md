@@ -35,7 +35,7 @@ Detalhe em [`docs/09-roadmap.md`](docs/09-roadmap.md).
 - **Offline-first**: IndexedDB + outbox + push idempotente + pull por `change_log`.
 - **Eventos append-only** (pesagem, movimento de estoque); saldos derivados.
 - **UUIDv7 no cliente** e `client_mutation_id` para idempotência.
-- Dev local com **PGlite** (Postgres em WASM), produção com Postgres gerenciado.
+- **PostgreSQL** obrigatório no runtime; **PGlite** apenas nos testes automatizados.
 
 Decisões: [`docs/adr/`](docs/adr).
 
@@ -56,8 +56,9 @@ tests/        RLS, domínio, sync
 ```bash
 npm install
 cp .env.example .env.local
+# edite DATABASE_URL no .env.local com a conexão do Postgres/Supabase
 npm run db:migrate           # aplica docs/db (via runner)
-npm run db:seed              # organização de demonstração
+npm run db:seed              # opcional: organização de demonstração em dev
 npm run db:promote-admin -- email@exemplo.com  # acesso ao /admin
 npm run dev
 ```
@@ -72,13 +73,14 @@ Abra `http://localhost:3000`. Credenciais do seed:
 Verificações:
 
 ```bash
-npm test          # 84 testes: domínio, sync, RLS e segurança
-npm run db:verify # migrations + isolamento RLS em Postgres (PGlite)
+npm test          # 87 testes: domínio, sync, RLS e segurança (PGlite efêmero)
+npm run db:verify # migrations + isolamento RLS em PGlite efêmero
 npm audit         # dependências
 npm run build
 ```
 
-O banco local fica em `.pglite/` (ignorado pelo git). Para usar Postgres, defina `DATABASE_URL`.
+O PGlite não é mais usado pelo runtime. O diretório `.pglite/` antigo é apenas
+fonte para exportar dados antigos; o app exige `DATABASE_URL`.
 
 ### Migrar para PostgreSQL na VPS
 
@@ -122,18 +124,9 @@ use a conexão de sessão para migrations/import e o transaction pooler
 `npm run db:doctor` com a conexão de sessão para conferir `CREATEROLE`/
 `BYPASSRLS`.
 
-Para um smoke test local do build de produção com PGlite:
-
-```bash
-# somente para teste local; em produção use DATABASE_URL
-$env:ALLOW_PGLITE_PRODUCTION="1"
-$env:APP_URL="http://localhost:3005"
-$env:PORT="3005"
-npm start
-```
-
-Em produção, `DATABASE_URL` e `APP_URL` são obrigatórios. O processo falha de
-forma explícita se o banco embutido for usado sem a liberação de teste.
+Em produção, `DATABASE_URL` e `APP_URL` são obrigatórios. Não existe mais fallback
+para PGlite no runtime; sem a conexão o processo falha com mensagem explícita.
+Para rodar o build de produção localmente, use um Postgres real (VPS/Supabase).
 
 ## O que já funciona no R0
 

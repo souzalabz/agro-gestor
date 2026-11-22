@@ -33,6 +33,7 @@ async function main() {
 
   const dataDir = mkdtempSync(join(tmpdir(), "agro-dump-"));
   process.env.PGLITE_DIR = dataDir;
+  process.env.AGRO_TEST_PGLITE = "1";
 
   const pg = await import("../db/pg");
   const raw = pg.getRaw();

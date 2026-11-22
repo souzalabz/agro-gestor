@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
-import { drizzle as drizzlePglite, type PgliteDatabase } from "drizzle-orm/pglite";
+import type { PgliteDatabase } from "drizzle-orm/pglite";
 import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
-import { PGlite } from "@electric-sql/pglite";
+import { createRequire } from "node:module";
 import { Pool } from "pg";
 import { databaseConfigError } from "../lib/db-env";
 import { databaseSslFromEnv } from "../lib/db-ssl";
@@ -10,8 +10,8 @@ import * as schema from "./schema";
 /**
  * Runtime do banco.
  *
- * - Desenvolvimento/teste: PGlite (Postgres em WASM), sem Docker.
- * - Produção: Postgres via DATABASE_URL.
+ * - Runtime normal: Postgres via DATABASE_URL (obrigatório).
+ * - Testes/exportação: PGlite, somente com AGRO_TEST_PGLITE=1.
  *
  * A conexão administrativa deve ser membro de `app_client` para que
  * `asUser()` consiga trocar de papel. Em produção, o role de conexão
@@ -37,12 +37,17 @@ const globalRef = globalThis as typeof globalThis & {
   __agroRuntime?: Runtime;
 };
 
-function assertProductionDatabase() {
+function assertDatabaseConfig() {
   const error = databaseConfigError(process.env);
   if (error) throw new Error(error);
 }
 
 function createPglite(): Runtime {
+  // Carregamento tardio: produção/Postgres nunca importa o WASM do PGlite.
+  const nodeRequire = createRequire(import.meta.url);
+  const { PGlite } = nodeRequire("@electric-sql/pglite") as typeof import("@electric-sql/pglite");
+  const { drizzle: drizzlePglite } = nodeRequire("drizzle-orm/pglite") as typeof import("drizzle-orm/pglite");
+
   const client = new PGlite(process.env.PGLITE_DIR ?? ".pglite");
   const database = drizzlePglite(client, { schema });
 
@@ -96,7 +101,7 @@ function createPostgres(): Runtime {
 }
 
 export function getRuntime(): Runtime {
-  assertProductionDatabase();
+  assertDatabaseConfig();
   globalRef.__agroRuntime ??= process.env.DATABASE_URL
     ? createPostgres()
     : createPglite();

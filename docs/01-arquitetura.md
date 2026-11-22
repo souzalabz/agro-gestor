@@ -52,8 +52,9 @@ Fora do sistema nesta fase: ERP contábil do cliente, balanças/RFID, telemetria
 | Banco | PostgreSQL 15+ | RLS, JSONB, janelas, robustez | Alto custo |
 | ORM | Drizzle | SQL-first, migrações versionadas | Médio |
 | Auth | Sessão opaca em cookie httpOnly + scrypt | Zero dependência externa no R0; auditável | Médio (Auth.js/Clerk depois) |
-| Dev local | PGlite (Postgres em WASM) | Roda sem Docker; mesmo dialeto e RLS | Baixo |
-| Prod | Postgres gerenciado (Neon/Supabase/RDS) | Backup, PITR, escala | Médio |
+| Runtime local | Postgres (VPS/Supabase) | Mesmo banco de produção desde o dev | Médio |
+| Testes | PGlite (Postgres em WASM) | Roda sem Docker; mesmo dialeto e RLS | Baixo |
+| Prod | Postgres gerenciado ou VPS (Neon/Supabase/RDS) | Backup, PITR, escala | Médio |
 | Storage | Cloudflare R2 | Custo e egress | Baixo |
 | Fila | pg-boss | Sem infra extra; transacional | Baixo |
 | Billing | Stripe | Assinatura, dunning, notas | Médio |
@@ -108,12 +109,13 @@ Detalhe completo em `03-sync-offline.md`. Resumo:
 
 | Ambiente | Banco | Objetivo |
 |---|---|---|
-| Local | PGlite em `.pglite/` | Desenvolvimento sem Docker; RLS real |
+| Local | Postgres na VPS/Supabase | Desenvolvimento com o mesmo motor da produção |
 | Testes | PGlite em diretório temporário | CI determinístico |
 | Staging | Postgres gerenciado + dados sintéticos | Ensaio de migration e regressão |
-| Produção | Postgres gerenciado + PITR | Clientes reais |
+| Produção | Postgres gerenciado/VPS + PITR | Clientes reais |
 
-Paridade: mesmo SQL, mesmas policies, mesmos testes. O que não roda no PGlite (ex.: extensão exótica) é proibido no schema.
+Paridade: mesmo SQL, mesmas policies, mesmos testes. O PGlite é usado apenas nos
+testes automatizados e para exportar dados antigos; o runtime exige Postgres.
 
 ## 9. Não-funcionais (metas iniciais)
 

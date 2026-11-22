@@ -24,22 +24,16 @@ test("segurança: impede open redirect e host header malicioso", () => {
   assert.equal(safeHost(""), null);
 });
 
-test("segurança: produção exige Postgres e não aceita PGlite por acidente", () => {
-  assert.equal(databaseConfigError({ NODE_ENV: "development" }), null);
+test("segurança: runtime exige Postgres e PGlite só existe em teste", () => {
+  assert.equal(databaseConfigError({ AGRO_TEST_PGLITE: "1" }), null);
   assert.equal(
-    databaseConfigError({ NODE_ENV: "production", DATABASE_URL: "postgres://x" }),
+    databaseConfigError({ DATABASE_URL: "postgres://x" }),
     null,
   );
-  assert.equal(
-    databaseConfigError({
-      NODE_ENV: "production",
-      ALLOW_PGLITE_PRODUCTION: "1",
-    }),
-    null,
-  );
-  const error = databaseConfigError({ NODE_ENV: "production" });
+  const error = databaseConfigError({});
   assert.ok(error);
   assert.match(error!, /DATABASE_URL/);
+  assert.match(error!, /PGlite/);
 });
 
 test("segurança: SSL do Postgres é explícito por ambiente", () => {

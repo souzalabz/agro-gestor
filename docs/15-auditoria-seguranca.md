@@ -107,10 +107,11 @@ npm run lint
 npm run build
 ```
 
-Smoke local do build de produção (PGlite, somente desenvolvimento):
+Smoke local do build de produção exige Postgres real (VPS/Supabase); PGlite não é
+mais usado no runtime:
 
 ```powershell
-$env:ALLOW_PGLITE_PRODUCTION="1"
+$env:DATABASE_URL="postgres://agro_app:...@host:5432/postgres?sslmode=require"
 $env:APP_URL="http://localhost:3005"
 $env:PORT="3005"
 npm start

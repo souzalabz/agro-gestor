@@ -9,7 +9,7 @@
 | Dimensão | Local | CI | Staging | Produção |
 |---|---|---|---|---|
 | App | `next dev` (Node 22) | build + `next start` | deploy Vercel (preview/produção de staging) | deploy Vercel (produção) |
-| Banco | PGlite em `.pglite/` | PGlite **e** Postgres 16 real (service container) | Postgres gerenciado (Neon) | Postgres gerenciado (Neon) + PITR |
+| Banco | Postgres na VPS/Supabase | PGlite efêmero **e** Postgres real (service container) | Postgres gerenciado (Neon/Supabase) | Postgres gerenciado/VPS + PITR |
 | Dados | seed sintético + 1 fazenda demo | fixtures efêmeras, banco descartado | dados sintéticos (nunca copiar produção) | clientes reais |
 | Storage | disco local / MinIO opcional | desligado ou mock | bucket R2 separado (`agrogestor-staging`) | bucket R2 (`agrogestor-prod`) |
 | Jobs | executados no processo | desligados | pg-boss ativo | pg-boss ativo |
@@ -17,7 +17,7 @@
 | Migração | automática no `db:migrate` | aplicada do zero em cada job | automática antes do deploy | job dedicado antes do deploy |
 | Feature flag | todas ligadas | todas ligadas | por organização | por organização |
 
-**Igual entre ambientes:** mesmo repositório, mesmo SQL de migração, mesmas políticas RLS, mesmo runtime Node, mesma versão de Postgres (16.x em todos), mesmos testes. **Difere:** volume de dados, concorrência, credenciais, retenção de log e se há PITR.
+**Igual entre ambientes:** mesmo repositório, mesmo SQL de migração, mesmas políticas RLS, mesmo runtime Node, versão principal de Postgres suportada (15+), mesmos testes. **Difere:** volume de dados, concorrência, credenciais, retenção de log e se há PITR.
 
 ### Paridade de RLS
 

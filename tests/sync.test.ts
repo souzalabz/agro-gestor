@@ -12,6 +12,7 @@ import type { SyncMutation } from "../server/services/sync";
 
 const dataDir = mkdtempSync(join(tmpdir(), "agro-sync-"));
 process.env.PGLITE_DIR = dataDir;
+process.env.AGRO_TEST_PGLITE = "1";
 
 const U1 = "00000000-0000-4000-8000-000000000001";
 const U2 = "00000000-0000-4000-8000-000000000002";

@@ -12,6 +12,7 @@ import { createSessionToken, hashToken } from "../lib/session";
 
 const dataDir = mkdtempSync(join(tmpdir(), "agro-onboarding-"));
 process.env.PGLITE_DIR = dataDir;
+process.env.AGRO_TEST_PGLITE = "1";
 
 const OWNER = "00000000-0000-4000-8000-000000000001";
 const ORG = "00000000-0000-4000-8000-000000000101";
