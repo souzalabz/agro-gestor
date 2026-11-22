@@ -62,10 +62,15 @@ Entre como `postgres`:
 sudo -u postgres psql
 ```
 
-Crie o papel de migração e o banco. `CREATEROLE` é necessário porque as
-migrations criam `app_client` e `app_service`:
+Crie os papéis de banco e o papel de migração. `app_service` precisa de
+`BYPASSRLS`, atributo que só `postgres` (superuser) pode conceder; por isso ele é
+criado aqui, antes das migrations. As migrations detectam que os papéis já
+existem e apenas aplicam os grants:
 
 ```sql
+create role app_client nologin;
+create role app_service nologin bypassrls;
+
 create role agro_migrator login password 'TROQUE_ESTA_SENHA' createrole;
 create database agrogestor
   owner agro_migrator
@@ -77,6 +82,10 @@ grant connect on database agrogestor to agro_migrator;
 \q
 ```
 
+> Se `app_client`/`app_service` já existirem no cluster, pule as duas primeiras
+> linhas. Não rode as migrations como `agro_migrator` sem esses papéis: o
+> `CREATE ROLE ... BYPASSRLS` falharia por falta de superuser.
+
 Aplique as migrations **como `agro_migrator`** (na VPS ou da sua máquina com
 acesso ao banco):
 
@@ -86,8 +95,9 @@ DATABASE_URL='postgres://agro_migrator:TROQUE_ESTA_SENHA@127.0.0.1:5432/agrogest
   npm run db:migrate
 ```
 
-As migrations criam `app_client` (NOLOGIN, sujeito a RLS) e `app_service`
-(NOLOGIN, `BYPASSRLS`, usado pelas rotinas de serviço).
+As migrations aplicam os grants e as policies para `app_client` (NOLOGIN,
+sujeito a RLS) e `app_service` (NOLOGIN, `BYPASSRLS`, usado pelas rotinas de
+serviço).
 
 Agora crie o papel de runtime. O código atual executa consultas de sessão/login
 fora de `asUser()`; por isso o runtime entra como `app_service` e `asUser()`
@@ -118,8 +128,11 @@ Depois de ajustar o `pg_hba.conf` (próxima seção), teste a conexão:
 ```bash
 PGPASSWORD='OUTRA_SENHA_FORTE' psql \
   "host=127.0.0.1 dbname=agrogestor user=agro_app sslmode=disable" \
-  -c "select current_user, current_database();"
+  -c "select session_user, current_user, current_database();"
 ```
+
+Esperado: `session_user = agro_app` e `current_user = app_service` (papel padrão
+do runtime). O `asUser()` troca para `app_client` dentro da transação.
 
 ## 5. Configurar autenticação e rede
 
@@ -216,10 +229,20 @@ Sessões do PGlite não são migradas; cada pessoa faz login de novo no Postgres
 
 ## 8. Configurar a aplicação
 
+Instale Node.js 22 (o projeto usa `next start` em Node 22):
+
+```bash
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt install -y nodejs
+node -v   # deve ser v22.x
+```
+
 Crie `/etc/agrogestor/agrogestor.env` com permissão `600`:
 
 ```ini
 NODE_ENV=production
+HOSTNAME=127.0.0.1
+PORT=3000
 DATABASE_URL=postgres://agro_app:OUTRA_SENHA_FORTE@127.0.0.1:5432/agrogestor?sslmode=disable
 DATABASE_SSL=disable
 DATABASE_POOL_MAX=10
@@ -354,7 +377,7 @@ valida o certificado; prefira `verify-full`.
 | Sintoma | Causa provável | Ação |
 |---|---|---|
 | `password authentication failed` | `pg_hba.conf` ou senha | confira entrada, `scram-sha-256`, reload |
-| `role "app_client" does not exist` | migrations não rodaram ou sem `CREATEROLE` | rode `db:migrate` como `agro_migrator` |
+| `role "app_client" does not exist` | papéis não criados antes das migrations | crie `app_client`/`app_service` como `postgres` e rode `db:migrate` |
 | `permission denied for schema public` | grants não aplicados | confirme migrations; `grant usage on schema public` |
 | RLS retorna 0 linhas no app | contexto `app.user_id` ausente | consultas de tenant devem passar por `asUser()` |
 | `too many connections` | pool alto / `max_connections` baixo | ajuste `DATABASE_POOL_MAX` e o Postgres |
