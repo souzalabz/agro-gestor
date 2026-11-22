@@ -20,3 +20,37 @@ export function databaseConfigError(env: {
     "testes locais de produção, defina ALLOW_PGLITE_PRODUCTION=1."
   );
 }
+
+export type DatabaseSslConfig =
+  | undefined
+  | false
+  | { rejectUnauthorized: boolean; ca?: string };
+
+/**
+ * Traduz DATABASE_SSL para a opção `ssl` do driver pg.
+ *
+ * - vazio: deixa o driver interpretar `sslmode` da DATABASE_URL;
+ * - disable: loopback/rede privada sem TLS;
+ * - require: criptografa sem validar o certificado (use só em rede confiável);
+ * - verify-full: valida o certificado; aceita CA extra em DATABASE_CA_CERT.
+ */
+export function databaseSslConfig(env: {
+  DATABASE_SSL?: string;
+  DATABASE_CA_CERT?: string;
+}): DatabaseSslConfig {
+  const mode = (env.DATABASE_SSL ?? "").trim().toLowerCase();
+  if (mode.length === 0) return undefined;
+  if (mode === "disable" || mode === "off") return false;
+  if (mode === "require" || mode === "true") {
+    return { rejectUnauthorized: false };
+  }
+  if (mode === "verify-full" || mode === "verify") {
+    const ca = (env.DATABASE_CA_CERT ?? "").trim();
+    return { rejectUnauthorized: true, ...(ca ? { ca } : {}) };
+  }
+
+  throw new Error(
+    "DATABASE_SSL inválido. Use disable, require ou verify-full.",
+  );
+}
+

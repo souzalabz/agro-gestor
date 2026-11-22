@@ -104,6 +104,9 @@ Obrigatório:
 - [ ] `DATABASE_URL` apontando para Postgres gerenciado; PGlite é somente
       desenvolvimento. O processo falha de forma explícita sem `DATABASE_URL`.
 - [ ] `APP_URL` com HTTPS público (links de convite).
+- [ ] Se o banco não estiver em loopback, TLS com `DATABASE_SSL=verify-full` e
+      `DATABASE_CA_CERT_FILE`; porta 5432 fechada para a internet.
+- [ ] Runbook de migração/cutover seguido: [`docs/16-postgres-vps.md`](docs/16-postgres-vps.md).
 - [ ] TLS terminado antes da aplicação; HSTS só é enviado em produção.
 - [ ] Conexão da aplicação **não** é owner das tabelas nem superuser.
 - [ ] Papéis `app_client` (NOLOGIN, usado por `SET ROLE`) e `app_service`

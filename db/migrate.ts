@@ -2,7 +2,22 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { getRaw } from "./pg";
 
+function argValue(name: string): string | null {
+  const index = process.argv.indexOf(name);
+  if (index === -1) return null;
+  const value = process.argv[index + 1];
+  if (!value || value.startsWith("--")) {
+    console.error(`${name} exige um valor.`);
+    process.exit(1);
+  }
+  return value;
+}
+
 async function main() {
+  const url = argValue("--url");
+  if (url) process.env.DATABASE_URL = url;
+  const checkOnly = process.argv.includes("--check");
+
   const raw = getRaw();
 
   await raw.exec(`
@@ -21,6 +36,18 @@ async function main() {
     "select id from app_migration",
   );
   const applied = new Set(appliedRows.map((row) => row.id));
+  const pending = files.filter((file) => !applied.has(file));
+
+  if (checkOnly) {
+    if (pending.length === 0) {
+      console.log("Migrations em dia.");
+    } else {
+      console.log(`Migrations pendentes (${pending.length}):`);
+      for (const file of pending) console.log(`  - ${file}`);
+    }
+    await raw.close();
+    return;
+  }
 
   for (const file of files) {
     if (applied.has(file)) {

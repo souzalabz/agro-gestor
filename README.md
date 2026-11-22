@@ -80,6 +80,24 @@ npm run build
 
 O banco local fica em `.pglite/` (ignorado pelo git). Para usar Postgres, defina `DATABASE_URL`.
 
+### Migrar para PostgreSQL na VPS
+
+O runbook completo (provisionamento, papéis, cutover, backup e rollback) está em
+[`docs/16-postgres-vps.md`](docs/16-postgres-vps.md). O fluxo curto é:
+
+```bash
+# na máquina com o PGlite, com dev/start parados
+npm run db:export
+npm run db:verify-dump
+
+# na VPS, com o schema migrado e o app parado
+DATABASE_URL='postgres://...' npm run db:import -- --file=/tmp/agrogestor-data.sql
+```
+
+O import confere contagens, órfãos e RLS; ele não deve ser rodado contra um banco
+com dados sem `--truncate`. Em produção, `DATABASE_URL` e `APP_URL` são
+obrigatórios.
+
 Para um smoke test local do build de produção com PGlite:
 
 ```bash

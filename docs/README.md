@@ -20,6 +20,7 @@ Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qu
 | — | `13-decisoes-abertas.md` | Perguntas pendentes, recomendações e prazos | ✅ |
 | — | `14-caos.md` | Matriz dos 20 cenários de caos e cobertura automatizada | ✅ |
 | — | `15-auditoria-seguranca.md` | Auditoria defensiva, correções e riscos residuais | ✅ |
+| — | `16-postgres-vps.md` | Migração do PGlite para PostgreSQL na VPS, cutover e backup | ✅ |
 | — | `glossario.md` | Vocabulário do campo (fonte para UI) | ✅ |
 | — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | ✅ |
 | — | `adr/` | Decisões arquiteturais registradas | ✅ |

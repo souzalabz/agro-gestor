@@ -4,6 +4,7 @@ import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
 import { PGlite } from "@electric-sql/pglite";
 import { Pool } from "pg";
 import { databaseConfigError } from "../lib/db-env";
+import { databaseSslFromEnv } from "../lib/db-ssl";
 import * as schema from "./schema";
 
 /**
@@ -60,8 +61,24 @@ function createPglite(): Runtime {
   };
 }
 
+function positiveInteger(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 function createPostgres(): Runtime {
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const ssl = databaseSslFromEnv(process.env);
+  const pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ...(ssl === undefined ? {} : { ssl }),
+    max: positiveInteger(process.env.DATABASE_POOL_MAX, 10),
+    connectionTimeoutMillis: positiveInteger(
+      process.env.DATABASE_CONNECT_TIMEOUT_MS,
+      10_000,
+    ),
+    idleTimeoutMillis: 30_000,
+    application_name: "agrogestor",
+  });
 
   return {
     db: drizzlePg(pool, { schema }) as unknown as Db,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { csvCell } from "../lib/reports";
-import { databaseConfigError } from "../lib/db-env";
+import { databaseConfigError, databaseSslConfig } from "../lib/db-env";
 import { checkRateLimit, resetRateLimit } from "../lib/rate-limit";
 import { safeHost, safeIp, safeNextPath } from "../lib/safe-redirect";
 
@@ -39,6 +39,25 @@ test("segurança: produção exige Postgres e não aceita PGlite por acidente", 
   const error = databaseConfigError({ NODE_ENV: "production" });
   assert.ok(error);
   assert.match(error!, /DATABASE_URL/);
+});
+
+test("segurança: SSL do Postgres é explícito por ambiente", () => {
+  assert.equal(databaseSslConfig({}), undefined);
+  assert.equal(databaseSslConfig({ DATABASE_SSL: "disable" }), false);
+  assert.deepEqual(databaseSslConfig({ DATABASE_SSL: "require" }), {
+    rejectUnauthorized: false,
+  });
+  assert.deepEqual(databaseSslConfig({ DATABASE_SSL: "verify-full" }), {
+    rejectUnauthorized: true,
+  });
+  assert.deepEqual(
+    databaseSslConfig({
+      DATABASE_SSL: "verify-full",
+      DATABASE_CA_CERT: "-----BEGIN CERTIFICATE-----",
+    }),
+    { rejectUnauthorized: true, ca: "-----BEGIN CERTIFICATE-----" },
+  );
+  assert.throws(() => databaseSslConfig({ DATABASE_SSL: "banana" }));
 });
 
 test("segurança: IP de cabeçalho é validado antes de ir ao banco", () => {
