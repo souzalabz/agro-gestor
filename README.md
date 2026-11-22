@@ -98,6 +98,24 @@ O import confere contagens, órfãos e RLS; ele não deve ser rodado contra um b
 com dados sem `--truncate`. Em produção, `DATABASE_URL` e `APP_URL` são
 obrigatórios.
 
+### GitHub + Vercel
+
+O passo a passo para publicar no GitHub, importar na Vercel e conectar no
+Postgres da VPS (ou em um gerenciado compatível) está em
+[`docs/17-vercel-github.md`](docs/17-vercel-github.md).
+
+Resumo:
+
+```bash
+git remote add origin git@github.com:SEU_USUARIO/agrogestor.git
+git push -u origin main
+```
+
+Na Vercel, configure `DATABASE_URL`, `DATABASE_SSL=verify-full` e `APP_URL`.
+A Vercel **não** executa PGlite e não enxerga `127.0.0.1`; o Postgres precisa de
+um endpoint com TLS. Migrations e import rodam fora do build, com
+`agro_migrator`.
+
 Para um smoke test local do build de produção com PGlite:
 
 ```bash

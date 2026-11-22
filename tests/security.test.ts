@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { csvCell } from "../lib/reports";
 import { databaseConfigError, databaseSslConfig } from "../lib/db-env";
+import { databaseSslFromEnv } from "../lib/db-ssl";
 import { checkRateLimit, resetRateLimit } from "../lib/rate-limit";
 import { safeHost, safeIp, safeNextPath } from "../lib/safe-redirect";
 
@@ -58,6 +59,16 @@ test("segurança: SSL do Postgres é explícito por ambiente", () => {
     { rejectUnauthorized: true, ca: "-----BEGIN CERTIFICATE-----" },
   );
   assert.throws(() => databaseSslConfig({ DATABASE_SSL: "banana" }));
+});
+
+test("segurança: CA do Postgres pode vir em base64 para a Vercel", () => {
+  const pem = "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----";
+  const config = databaseSslFromEnv({
+    DATABASE_SSL: "verify-full",
+    DATABASE_CA_CERT_BASE64: Buffer.from(pem).toString("base64"),
+  });
+  assert.deepEqual(config, { rejectUnauthorized: true, ca: pem });
+  assert.throws(() => databaseSslFromEnv({ DATABASE_CA_CERT_BASE64: "x" }));
 });
 
 test("segurança: IP de cabeçalho é validado antes de ir ao banco", () => {
