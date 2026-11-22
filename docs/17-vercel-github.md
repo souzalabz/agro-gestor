@@ -69,7 +69,8 @@ Funciona porque as migrations criam `app_client`/`app_service` e o runtime usa
 
 Só funciona se o provedor permitir criar os papéis `app_client` e `app_service`
 com os atributos usados pelo projeto — em especial `BYPASSRLS`, que exige
-superuser. Muitos planos gerenciados não permitem.
+superuser. Muitos planos gerenciados não permitem. O passo a passo do Supabase
+está em [`18-supabase.md`](18-supabase.md).
 
 Confira antes de contratar:
 

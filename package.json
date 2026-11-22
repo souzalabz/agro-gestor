@@ -16,6 +16,7 @@
     "test": "node --conditions=react-server --import tsx --test tests/unit.test.ts tests/sync.test.ts tests/onboarding.test.ts tests/chaos.test.ts tests/offline-chaos.test.ts tests/reports.test.ts tests/billing.test.ts tests/security.test.ts",
     "db:migrate": "tsx db/migrate.ts",
     "db:check": "tsx db/migrate.ts --check",
+    "db:doctor": "tsx scripts/db-doctor.ts",
     "db:seed": "tsx db/seed.ts",
     "db:promote-admin": "tsx db/promote-admin.ts",
     "db:export": "tsx scripts/export-pglite.ts",

@@ -116,6 +116,12 @@ A Vercel **não** executa PGlite e não enxerga `127.0.0.1`; o Postgres precisa 
 um endpoint com TLS. Migrations e import rodam fora do build, com
 `agro_migrator`.
 
+Se o banco for **Supabase**, siga [`docs/18-supabase.md`](docs/18-supabase.md):
+use a conexão de sessão para migrations/import e o transaction pooler
+(`agro_app.<ref>`, porta 6543) no runtime da Vercel. Antes de tudo, rode
+`npm run db:doctor` com a conexão de sessão para conferir `CREATEROLE`/
+`BYPASSRLS`.
+
 Para um smoke test local do build de produção com PGlite:
 
 ```bash

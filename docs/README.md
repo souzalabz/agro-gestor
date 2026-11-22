@@ -22,6 +22,7 @@ Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qu
 | — | `15-auditoria-seguranca.md` | Auditoria defensiva, correções e riscos residuais | ✅ |
 | — | `16-postgres-vps.md` | Migração do PGlite para PostgreSQL na VPS, cutover e backup | ✅ |
 | — | `17-vercel-github.md` | GitHub, deploy na Vercel e conexão segura ao Postgres | ✅ |
+| — | `18-supabase.md` | Supabase como Postgres gerenciado, pooler e Vercel | ✅ |
 | — | `glossario.md` | Vocabulário do campo (fonte para UI) | ✅ |
 | — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | ✅ |
 | — | `adr/` | Decisões arquiteturais registradas | ✅ |
