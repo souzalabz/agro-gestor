@@ -184,6 +184,10 @@ Copie o arquivo para a VPS:
 scp tmp/agrogestor-data.sql usuario@SEU_IP:/tmp/agrogestor-data.sql
 ```
 
+> O dump contém hashes de senha e dados pessoais. Trate como segredo: copie por
+> SSH, apague de `/tmp` depois do import e não versiona em git (já está no
+> `.gitignore`).
+
 ## 7. Importar na VPS
 
 Com o schema já migrado e a aplicação **parada**:
