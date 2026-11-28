@@ -14,7 +14,10 @@ function argValue(name: string): string | null {
 }
 
 async function main() {
-  const url = argValue("--url");
+  const url =
+    argValue("--url") ??
+    process.env.DATABASE_URL_MIGRATOR ??
+    null;
   if (url) process.env.DATABASE_URL = url;
   const checkOnly = process.argv.includes("--check");
 

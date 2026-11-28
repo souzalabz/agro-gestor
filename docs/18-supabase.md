@@ -154,6 +154,21 @@ DATABASE_URL='postgres://postgres.<ref>:SENHA@aws-0-...pooler.supabase.com:5432/
   npm run db:import -- --file=tmp/agrogestor-data.sql
 ```
 
+Se você mantém `DATABASE_URL` como `agro_app` (runtime) e não quer trocar a
+variável para migrations, use `DATABASE_URL_MIGRATOR`:
+
+```ini
+DATABASE_URL_MIGRATOR=postgres://postgres.<ref>:SENHA@aws-0-...pooler.supabase.com:5432/postgres?uselibpqcompat=true&sslmode=require
+```
+
+`npm run db:migrate` dá prioridade a `DATABASE_URL_MIGRATOR`.
+
+> **TLS:** o `pg` 8.23 trata `sslmode=require` como `verify-full` e o pooler do
+> Supabase usa CA própria, o que gera `self-signed certificate in certificate
+> chain`. Para teste, use `?uselibpqcompat=true&sslmode=require` (criptografa sem
+> validar a CA) ou baixe a CA em **Database Settings → SSL Configuration** e
+> configure `DATABASE_CA_CERT_BASE64`/`DATABASE_SSL=verify-full`.
+
 O import:
 
 - trunca as tabelas de dados (não `app_migration`);
