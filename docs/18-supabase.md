@@ -1,5 +1,15 @@
 # Usar Supabase como banco do AgroGestor
 
+> **Decisão deste projeto:** o Supabase entra **apenas como PostgreSQL**.
+> Não instale `@supabase/supabase-js` nem `@supabase/ssr`, não crie
+> `utils/supabase/*` do quickstart e não use Supabase Auth/PostgREST. A conexão
+> é feita por `pg` + `DATABASE_URL`; a autenticação é a sessão opaca própria do
+> AgroGestor.
+>
+> A URL `https://<ref>.supabase.co` e a publishable key são para a API/Auth do
+> Supabase, **não** são a conexão do banco. Para o Postgres você precisa da
+> connection string em **Project Settings → Database → Connection string**.
+
 Guia específico para hospedar o PostgreSQL no Supabase e conectar a aplicação na
 Vercel. Complementa [`17-vercel-github.md`](17-vercel-github.md).
 
