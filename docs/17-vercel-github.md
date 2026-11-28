@@ -222,3 +222,28 @@ organização real. Não use o seed de demonstração.
   de exposição do endpoint; ou um provedor gerenciado que permita os papéis.
 - **Para produção:** mantenha app e banco na mesma VPS (ou em rede privada),
   atrás de Nginx/Caddy, e use a Vercel apenas para preview/homologação.
+
+## 11. Erro 500 no login na Vercel
+
+O digest mostrado pela Vercel só existe nos logs dela. Para separar configuração
+de banco de problema de código, abra:
+
+```text
+https://SEU-PROJETO.vercel.app/api/health
+```
+
+Respostas possíveis:
+
+| Retorno | Significado | Ação |
+|---|---|---|
+| `200 {"stage":"ready"}` | banco e schema OK | o erro pode ser credencial/usuário |
+| `MISSING_DATABASE_URL` | env não existe no ambiente Production | configure e faça redeploy |
+| `MIGRATIONS_MISSING` | conectou, mas `app_user` não existe | rode `npm run db:migrate` no banco |
+| `ROLE_CANNOT_LOGIN` | runtime sem permissão em `password_hash` | use `agro_app` com papel padrão `app_service` |
+| `28P01` / `28000` | usuário/senha/`pg_hba` | confira a `DATABASE_URL` |
+| `42P01` | tabela ausente | migrations não aplicadas |
+| `ECONNREFUSED`/timeout | host/porta/firewall | confira pooler, DNS e firewall |
+
+Depois de corrigir, **redeploy** (variáveis novas não entram em deployment
+antigo) e veja o log da função `POST /login` em **Vercel → Logs**. Não cole a
+stack trace com a senha da `DATABASE_URL`; redija antes.

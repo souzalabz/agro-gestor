@@ -18,6 +18,13 @@ function text(formData: FormData, key: string): string {
   return typeof value === "string" ? value : "";
 }
 
+function databaseErrorCode(error: unknown): string {
+  if (error && typeof error === "object" && "code" in error) {
+    return String((error as { code?: unknown }).code ?? "UNKNOWN");
+  }
+  return "UNKNOWN";
+}
+
 async function clientIp(): Promise<string> {
   const headerStore = await headers();
   const forwarded = headerStore.get("x-forwarded-for");
@@ -70,10 +77,19 @@ export async function signupAction(
   };
 
   const headerStore = await headers();
-  const result = await signup(data, inviteToken || undefined, {
-    userAgent: headerStore.get("user-agent"),
-    ip,
-  });
+  let result: Awaited<ReturnType<typeof signup>>;
+  try {
+    result = await signup(data, inviteToken || undefined, {
+      userAgent: headerStore.get("user-agent"),
+      ip,
+    });
+  } catch (error) {
+    console.error("Falha no cadastro: banco indisponível", databaseErrorCode(error));
+    return {
+      error:
+        "Não foi possível conectar ao banco agora. Verifique a configuração e tente novamente.",
+    };
+  }
   if (!result.ok) return { error: result.error };
 
   await startSessionCookie(result.token);
@@ -114,11 +130,20 @@ export async function loginAction(
     };
   }
 
-  const result = await login(
-    parsed.data,
-    headerStore.get("user-agent"),
-    ip,
-  );
+  let result: Awaited<ReturnType<typeof login>>;
+  try {
+    result = await login(
+      parsed.data,
+      headerStore.get("user-agent"),
+      ip,
+    );
+  } catch (error) {
+    console.error("Falha no login: banco indisponível", databaseErrorCode(error));
+    return {
+      error:
+        "Não foi possível conectar ao banco agora. Verifique a configuração e tente novamente.",
+    };
+  }
 
   if (!result.ok) return { error: result.error };
 
