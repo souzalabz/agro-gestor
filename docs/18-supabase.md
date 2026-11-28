@@ -249,6 +249,20 @@ não devem existir. Sessões do PGlite não são migradas.
 
 ## 11. Diagnóstico
 
+Se `db:doctor` mostrar `Migrations aplicadas: 0` mas existirem tabelas de
+`0001`/`0002`, o schema foi criado sem registrar o runner. Faça baseline
+**somente** se as tabelas de R0/R1 estiverem completas:
+
+```sql
+insert into app_migration (id)
+values ('0001_r0.sql'), ('0002_r1.sql')
+on conflict do nothing;
+```
+
+Depois rode `DATABASE_URL_MIGRATOR=... npm run db:migrate` para aplicar
+`0003`–`0029`. Se o schema estiver parcial ou inconsistente, o mais seguro é
+recriar o banco de teste vazio e rodar as migrations desde `0001`.
+
 | Sintoma | Causa provável | Ação |
 |---|---|---|
 | `password authentication failed` | usuário sem `.<ref>` ou senha | use `role.<project-ref>` no pooler |
