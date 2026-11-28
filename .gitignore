@@ -41,6 +41,10 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# supabase CLI
+.supabase/
+supabase/.temp/
+
 # banco local (PGlite)
 /.pglite/
 /.pglite-test/
