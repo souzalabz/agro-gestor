@@ -34,18 +34,6 @@ function quoteIdent(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
-async function listTables(client: Client): Promise<string[]> {
-  const result = await client.query<{ table_name: string }>(`
-    select table_name
-    from information_schema.tables
-    where table_schema = 'public'
-      and table_type = 'BASE TABLE'
-      and table_name <> 'app_migration'
-    order by table_name
-  `);
-  return result.rows.map((row) => row.table_name);
-}
-
 function parseCounts(sql: string): Record<string, number> | null {
   const match = sql.match(/^-- counts: (\{.*\})$/m);
   if (!match) return null;
@@ -62,6 +50,18 @@ function parseCounts(sql: string): Record<string, number> | null {
   }
 }
 
+async function existingTables(client: Client, tables: string[]): Promise<Set<string>> {
+  const result = await client.query<{ table_name: string }>(
+    `select table_name
+       from information_schema.tables
+      where table_schema = 'public'
+        and table_type = 'BASE TABLE'
+        and table_name = any($1::text[])`,
+    [tables],
+  );
+  return new Set(result.rows.map((row) => row.table_name));
+}
+
 async function main() {
   const file = argValue("--file") ?? "tmp/agrogestor-data.sql";
   const url = argValue("--url") ?? process.env.DATABASE_URL;
@@ -76,6 +76,12 @@ async function main() {
 
   const dump = readFileSync(file, "utf8");
   const expected = parseCounts(dump);
+  if (!expected) {
+    console.error(
+      "Dump sem metadados de contagem. Gere novamente com npm run db:export.",
+    );
+    process.exit(1);
+  }
 
   const client = new Client({
     connectionString: url,
@@ -86,10 +92,14 @@ async function main() {
   await client.connect();
   await client.query("set statement_timeout = 0");
 
-  const tables = await listTables(client);
-  if (!tables.includes("organization")) {
+  // Lista explícita: nunca trunca/desliga triggers de tabelas de outras
+  // aplicações que eventualmente compartilhem o schema public (ex.: Supabase).
+  const tables = [...new Set([...Object.keys(expected), "session"])].sort();
+  const existing = await existingTables(client, tables);
+  const missing = tables.filter((table) => !existing.has(table));
+  if (missing.length > 0) {
     console.error(
-      "Schema não encontrado. Rode `npm run db:migrate` antes do import.",
+      `Schema incompleto. Rode npm run db:migrate antes do import. Faltam: ${missing.join(", ")}`,
     );
     await client.end();
     process.exit(1);
@@ -181,9 +191,10 @@ async function main() {
          from pg_class c
          join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and c.relkind = 'r'
-          and not c.relrowsecurity and c.relname <> 'app_migration') as rls_missing,
+          and not c.relrowsecurity
+          and c.relname = any($1::text[])) as rls_missing,
       (select count(*)::int from app_migration) as migrations
-  `);
+  `, [tables]);
 
   const check = integrity.rows[0];
   if (check.membership_orphans > 0) {

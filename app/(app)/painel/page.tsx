@@ -13,7 +13,7 @@ import { buttonClass } from "@/components/ui/button";
 import { OperationDashboard } from "@/components/dashboard/operation-dashboard";
 import { requireSession } from "@/lib/auth";
 import { formatArea, relativeTime, sumArea } from "@/lib/format";
-import { isPrivileged } from "@/lib/rbac";
+import { isPrivileged, canViewFinance } from "@/lib/rbac";
 import { listAuditEntries, listFarms, listTeam } from "@/server/queries";
 
 const TABLE_LABELS: Record<string, string> = {
@@ -98,7 +98,10 @@ export default async function DashboardPage() {
         />
       </div>
 
-      <OperationDashboard orgName={active.organization.name} />
+      <OperationDashboard
+        orgName={active.organization.name}
+        canViewFinance={canViewFinance(active.membership.role)}
+      />
 
       {!active.organization.onboardingCompletedAt ? (
         <Card className="mt-5">

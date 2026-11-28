@@ -24,9 +24,11 @@ export type MembershipWithOrg = {
   organization: OrganizationRow;
 };
 
+export type SessionUser = Omit<UserRow, "passwordHash">;
+
 export type SessionContext = {
   sessionId: string;
-  user: UserRow;
+  user: SessionUser;
   memberships: MembershipWithOrg[];
   active: MembershipWithOrg | null;
 };
@@ -40,7 +42,21 @@ export async function getSession(): Promise<SessionContext | null> {
 
   const db = getDb();
   const rows = await db
-    .select({ session, user: appUser })
+    .select({
+      session,
+      user: {
+        id: appUser.id,
+        email: appUser.email,
+        fullName: appUser.fullName,
+        phone: appUser.phone,
+        locale: appUser.locale,
+        avatarUrl: appUser.avatarUrl,
+        lastSeenAt: appUser.lastSeenAt,
+        createdAt: appUser.createdAt,
+        updatedAt: appUser.updatedAt,
+        isPlatformAdmin: appUser.isPlatformAdmin,
+      },
+    })
     .from(session)
     .innerJoin(appUser, eq(appUser.id, session.userId))
     .where(eq(session.tokenHash, hashToken(token)))
@@ -112,9 +128,7 @@ export async function requireActiveOrg(): Promise<
   SessionContext & { active: MembershipWithOrg }
 > {
   const context = await requireSession();
-  if (!context.active) {
-    return context as SessionContext & { active: MembershipWithOrg };
-  }
+  if (!context.active) redirect("/painel");
   return context as SessionContext & { active: MembershipWithOrg };
 }
 

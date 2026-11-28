@@ -17,6 +17,18 @@ function cleanup(now: number) {
   for (const [key, bucket] of buckets) {
     if (bucket.resetAt <= now) buckets.delete(key);
   }
+
+  // Se todos os baldes ainda estão ativos, remove os mais antigos para não
+  // crescer sem limite com chaves forjadas (IP/e-mail).
+  if (buckets.size >= MAX_BUCKETS) {
+    const toRemove = buckets.size - MAX_BUCKETS + 1;
+    let removed = 0;
+    for (const key of buckets.keys()) {
+      buckets.delete(key);
+      removed += 1;
+      if (removed >= toRemove) break;
+    }
+  }
 }
 
 export function checkRateLimit(

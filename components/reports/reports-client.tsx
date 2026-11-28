@@ -70,7 +70,11 @@ function escapeHtml(value: string | number | null): string {
     .replace(/"/g, "&quot;");
 }
 
-export function ReportsClient() {
+export function ReportsClient({
+  canViewFinance,
+}: {
+  canViewFinance: boolean;
+}) {
   const [data, setData] = useState<ReportsData | null>(null);
   const [activeKey, setActiveKey] = useState("herd");
   const [busy, setBusy] = useState(false);
@@ -104,9 +108,15 @@ export function ReportsClient() {
       db.stockMovements.toArray(),
       db.healthEvents.toArray(),
       db.harvests.toArray(),
-      db.financeAccounts.orderBy("name").toArray(),
-      db.costCenters.toArray(),
-      db.financeEntries.toArray(),
+      canViewFinance
+        ? db.financeAccounts.orderBy("name").toArray()
+        : Promise.resolve([] as LocalFinanceAccount[]),
+      canViewFinance
+        ? db.costCenters.toArray()
+        : Promise.resolve([] as LocalCostCenter[]),
+      canViewFinance
+        ? db.financeEntries.toArray()
+        : Promise.resolve([] as LocalFinanceEntry[]),
       getSyncSnapshot(),
     ]);
 
@@ -126,7 +136,7 @@ export function ReportsClient() {
       entries,
       snapshot,
     });
-  }, []);
+  }, [canViewFinance]);
 
   useEffect(() => {
     let active = true;
@@ -159,12 +169,22 @@ export function ReportsClient() {
         items: data.items,
         movements: data.movements,
       }),
-      financeReport({
-        farms: data.farms,
-        centers: data.centers,
-        accounts: data.accounts,
-        entries: data.entries,
-      }),
+      ...(canViewFinance
+        ? [
+            financeReport({
+              farms: data.farms,
+              centers: data.centers,
+              accounts: data.accounts,
+              entries: data.entries,
+            }),
+            costReport({
+              farms: data.farms,
+              fields: data.fields,
+              centers: data.centers,
+              entries: data.entries,
+            }),
+          ]
+        : []),
       harvestReport({
         farms: data.farms,
         fields: data.fields,
@@ -176,14 +196,8 @@ export function ReportsClient() {
         animals: data.animals,
         events: data.healthEvents,
       }),
-      costReport({
-        farms: data.farms,
-        fields: data.fields,
-        centers: data.centers,
-        entries: data.entries,
-      }),
     ];
-  }, [data]);
+  }, [data, canViewFinance]);
 
   const active =
     reports.find((report) => report.key === activeKey) ?? reports[0] ?? null;

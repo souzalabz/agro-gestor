@@ -56,7 +56,10 @@ export const inviteSignupSchema = signupSchema.omit({ orgName: true });
 
 export const loginSchema = z.object({
   email: emailRequired,
-  password: z.string().min(1, "Informe a senha."),
+  password: z
+    .string()
+    .min(1, "Informe a senha.")
+    .max(200, "Senha muito longa."),
 });
 
 export const farmSchema = z.object({

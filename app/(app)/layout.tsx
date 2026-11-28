@@ -26,7 +26,10 @@ export default async function AppLayout({
   }
 
   return (
-    <OfflineProvider>
+    <OfflineProvider
+      userId={session.user.id}
+      orgId={session.active.membership.orgId}
+    >
       <AppShell session={session}>{children}</AppShell>
     </OfflineProvider>
   );

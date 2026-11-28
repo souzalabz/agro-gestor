@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 export function safeNextPath(
   value: string | null | undefined,
   fallback = "/painel",
@@ -28,15 +30,5 @@ export function safeHost(value: string | null | undefined): string | null {
 export function safeIp(value: string | null | undefined): string | null {
   const raw = (value ?? "").trim();
   if (!raw || raw.length > 45) return null;
-
-  if (raw.includes(":")) {
-    return /^[0-9a-f:.]+$/i.test(raw) ? raw : null;
-  }
-
-  const parts = raw.split(".");
-  if (parts.length !== 4) return null;
-  const valid = parts.every(
-    (part) => /^\d{1,3}$/.test(part) && Number(part) <= 255,
-  );
-  return valid ? raw : null;
+  return isIP(raw) ? raw : null;
 }

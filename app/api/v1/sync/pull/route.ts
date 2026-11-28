@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getSession } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { MAX_PULL_LIMIT, pullChanges } from "@/server/services/sync";
@@ -56,6 +57,9 @@ export async function GET(request: Request) {
     : MAX_PULL_LIMIT;
 
   const farmId = url.searchParams.get("farm_id");
+  if (farmId && !z.string().uuid().safeParse(farmId).success) {
+    return fail("VALIDATION_ERROR", "Fazenda inválida.", 400);
+  }
 
   try {
     const result = await pullChanges(

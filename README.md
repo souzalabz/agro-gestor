@@ -235,7 +235,9 @@ Comece por [`docs/README.md`](docs/README.md). Ordem recomendada: visão → arq
 O endurecimento defensivo, os controles, o checklist de produção e os riscos
 residuais estão em [`SECURITY.md`](SECURITY.md). O relatório da auditoria, com
 as provas de intrusão, está em
-[`docs/15-auditoria-seguranca.md`](docs/15-auditoria-seguranca.md). Resumo:
+[`docs/15-auditoria-seguranca.md`](docs/15-auditoria-seguranca.md). A varredura
+mais recente de brechas, bugs e endpoints está em
+[`docs/19-varredura-seguranca.md`](docs/19-varredura-seguranca.md). Resumo:
 
 - sessão opaca com scrypt, cookie `__Host-` e rate limit no login;
 - RLS por organização, fazenda e papel, com migrations aditivas `0020`–`0025`;

@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
 import test, { before } from "node:test";
 import Dexie from "dexie";
-import { AgroDB } from "../lib/offline/db";
+import { AgroDB, getOfflineDb } from "../lib/offline/db";
 import { uuidv7 } from "../lib/uuid";
 
 type SyncModule = typeof import("../lib/offline/sync");
@@ -224,4 +224,31 @@ test("C16: logout limpa a fila local (dispositivo compartilhado)", async () => {
 
   assert.equal(await database.outbox.count(), 0);
   assert.equal(await database.farms.count(), 0);
+});
+
+test("C21: troca de usuário/organização limpa o cache offline", async () => {
+  const database = getOfflineDb();
+  await sync.clearOfflineData();
+
+  await database.farms.put({
+    id: "00000000-0000-4000-8000-0000000000f1",
+    name: "Fazenda A",
+    city: null,
+    state: null,
+    total_area_ha: null,
+  });
+  await database.meta.put({
+    key: "offlineScope",
+    value: "user-a:org-a",
+  });
+
+  assert.equal(await sync.ensureOfflineScope("user-a", "org-a"), false);
+  assert.equal(await sync.ensureOfflineScope("user-b", "org-a"), true);
+  assert.equal(await database.farms.count(), 0);
+  assert.equal(
+    (await database.meta.get("offlineScope"))?.value,
+    "user-b:org-a",
+  );
+
+  await database.delete();
 });

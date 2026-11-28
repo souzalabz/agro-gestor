@@ -80,7 +80,13 @@ function formatQuantity(value: number): string {
   return value.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 }
 
-export function OperationDashboard({ orgName }: { orgName: string }) {
+export function OperationDashboard({
+  orgName,
+  canViewFinance,
+}: {
+  orgName: string;
+  canViewFinance: boolean;
+}) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -113,7 +119,9 @@ export function OperationDashboard({ orgName }: { orgName: string }) {
       db.healthEvents.toArray(),
       db.healthSchedules.toArray(),
       db.harvests.toArray(),
-      db.financeEntries.toArray(),
+      canViewFinance
+        ? db.financeEntries.toArray()
+        : Promise.resolve([] as LocalFinanceEntry[]),
       db.machines.orderBy("name").toArray(),
       db.machineLogs.toArray(),
       db.reportSchedules.toArray(),
@@ -137,7 +145,7 @@ export function OperationDashboard({ orgName }: { orgName: string }) {
       reportSchedules,
       snapshot,
     });
-  }, []);
+  }, [canViewFinance]);
 
   useEffect(() => {
     let active = true;
@@ -246,7 +254,7 @@ export function OperationDashboard({ orgName }: { orgName: string }) {
       });
     }
 
-    if (finance.overdueCents > 0) {
+    if (canViewFinance && finance.overdueCents > 0) {
       alerts.push({
         key: "finance-overdue",
         tone: "error",
@@ -371,7 +379,7 @@ export function OperationDashboard({ orgName }: { orgName: string }) {
       areaHa,
       farmRows,
     };
-  }, [data]);
+  }, [data, canViewFinance]);
 
   async function handleSync() {
     setBusy(true);
@@ -498,11 +506,13 @@ export function OperationDashboard({ orgName }: { orgName: string }) {
           value={String(derived.lowStock.length)}
           hint={`de ${data.items.length} insumo(s)`}
         />
-        <StatCard
-          label="Vencido"
-          value={formatCents(derived.finance.overdueCents)}
-          hint={`${derived.overdueCount} conta(s)`}
-        />
+        {canViewFinance ? (
+          <StatCard
+            label="Vencido"
+            value={formatCents(derived.finance.overdueCents)}
+            hint={`${derived.overdueCount} conta(s)`}
+          />
+        ) : null}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">

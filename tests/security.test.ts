@@ -69,6 +69,9 @@ test("segurança: IP de cabeçalho é validado antes de ir ao banco", () => {
   assert.equal(safeIp("203.0.113.10"), "203.0.113.10");
   assert.equal(safeIp(" 198.51.100.7 "), "198.51.100.7");
   assert.equal(safeIp("2001:db8::1"), "2001:db8::1");
+  assert.equal(safeIp("::1"), "::1");
+  assert.equal(safeIp("::::"), null);
+  assert.equal(safeIp("1:2"), null);
   assert.equal(safeIp("999.0.0.1"), null);
   assert.equal(safeIp("203.0.113"), null);
   assert.equal(safeIp("evil; drop table x"), null);

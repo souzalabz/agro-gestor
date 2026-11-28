@@ -7,6 +7,39 @@ function fail(code: string, message: string, status: number) {
   return NextResponse.json({ error: { code, message } }, { status });
 }
 
+const MAX_BODY_BYTES = 1_000_000;
+
+class PayloadTooLargeError extends Error {}
+
+async function readJsonLimited(request: Request): Promise<unknown> {
+  const declared = Number(request.headers.get("content-length") ?? 0);
+  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    throw new PayloadTooLargeError();
+  }
+
+  if (!request.body) {
+    return JSON.parse(await request.text());
+  }
+
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  let total = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new PayloadTooLargeError();
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+  text += decoder.decode();
+  return JSON.parse(text);
+}
+
 export async function POST(request: Request) {
   const session = await getSession();
   if (!session) {
@@ -26,14 +59,17 @@ export async function POST(request: Request) {
   }
 
   const declaredLength = Number(request.headers.get("content-length") ?? 0);
-  if (Number.isFinite(declaredLength) && declaredLength > 1_000_000) {
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) {
     return fail("PAYLOAD_TOO_LARGE", "Lote maior que o permitido.", 413);
   }
 
   let body: unknown;
   try {
-    body = await request.json();
-  } catch {
+    body = await readJsonLimited(request);
+  } catch (error) {
+    if (error instanceof PayloadTooLargeError) {
+      return fail("PAYLOAD_TOO_LARGE", "Lote maior que o permitido.", 413);
+    }
     return fail("VALIDATION_ERROR", "Corpo da requisição inválido.", 400);
   }
 

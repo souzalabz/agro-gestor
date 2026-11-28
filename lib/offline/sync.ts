@@ -2373,6 +2373,32 @@ function clearLocalCaches() {
   }
 }
 
+export async function ensureOfflineScope(
+  userId: string,
+  orgId: string | null,
+): Promise<boolean> {
+  if (typeof window === "undefined") return false;
+  const db = getOfflineDb();
+  const target = `${userId}:${orgId ?? ""}`;
+  const stored = await db.meta.get("offlineScope");
+  const current = stored?.value ?? null;
+  if (current === target) return false;
+
+  const hasData =
+    (await db.farms.count()) > 0 ||
+    (await db.animals.count()) > 0 ||
+    (await db.notes.count()) > 0 ||
+    (await db.outbox.count()) > 0;
+
+  // Cache antigo (sem chave) ou de outro usuário/organização: descarta para
+  // não misturar tenants nem filas no mesmo navegador.
+  if (current !== null || hasData) {
+    await clearOfflineData();
+  }
+  await db.meta.put({ key: "offlineScope", value: target });
+  return true;
+}
+
 export async function clearOfflineData(): Promise<void> {
   if (typeof window === "undefined") return;
   const db = getOfflineDb();

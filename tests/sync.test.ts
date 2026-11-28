@@ -8,6 +8,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
+import { asUser } from "../db/pg";
+import { appUser, membership } from "../db/schema";
 import type { SyncMutation } from "../server/services/sync";
 
 const dataDir = mkdtempSync(join(tmpdir(), "agro-sync-"));
@@ -1545,4 +1547,28 @@ test("pull não expõe fazenda fora do escopo do membro", async () => {
       (change) => change.table === "farm" && change.id === F3,
     ),
   );
+});
+
+test("segurança: convite não pode conceder papel de proprietário", async () => {
+  await assert.rejects(
+    raw.exec(`
+      insert into invitation
+        (id, org_id, email, role, token_hash, invited_by, expires_at)
+      values
+        ('00000000-0000-4000-8000-00000000e001', '${O1}',
+         'owner-invite@teste.local', 'owner', 'token-owner-invite', '${U1}',
+         now() + interval '7 days')
+    `),
+  );
+});
+
+test("RLS: field_worker lê apenas o próprio vínculo de equipe", async () => {
+  const rows = await asUser(U3, (db) => db.select().from(membership));
+  assert.ok(rows.length >= 1);
+  assert.ok(rows.every((row) => row.userId === U3));
+
+  const users = await asUser(U3, (db) =>
+    db.select({ id: appUser.id }).from(appUser),
+  );
+  assert.deepEqual(users.map((row) => row.id), [U3]);
 });

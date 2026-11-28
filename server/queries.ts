@@ -61,7 +61,17 @@ export async function listTeam(userId: string, orgId: string) {
 export async function listPendingInvitations(userId: string, orgId: string) {
   return asUser(userId, (db) =>
     db
-      .select()
+      .select({
+        id: invitation.id,
+        orgId: invitation.orgId,
+        email: invitation.email,
+        role: invitation.role,
+        status: invitation.status,
+        invitedBy: invitation.invitedBy,
+        expiresAt: invitation.expiresAt,
+        createdAt: invitation.createdAt,
+        updatedAt: invitation.updatedAt,
+      })
       .from(invitation)
       .where(
         and(

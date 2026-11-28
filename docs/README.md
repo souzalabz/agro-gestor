@@ -23,6 +23,7 @@ Fonte de verdade do produto. Leia nesta ordem antes de decidir ou implementar qu
 | — | `16-postgres-vps.md` | Migração do PGlite para PostgreSQL na VPS, cutover e backup | ✅ |
 | — | `17-vercel-github.md` | GitHub, deploy na Vercel e conexão segura ao Postgres | ✅ |
 | — | `18-supabase.md` | Supabase como Postgres gerenciado, pooler e Vercel | ✅ |
+| — | `19-varredura-seguranca.md` | Varredura de brechas, bugs e endpoints (28/11/2026) | ✅ |
 | — | `glossario.md` | Vocabulário do campo (fonte para UI) | ✅ |
 | — | `pesquisa-mercado.md` | Concorrentes, preços, canais, oportunidades | ✅ |
 | — | `adr/` | Decisões arquiteturais registradas | ✅ |

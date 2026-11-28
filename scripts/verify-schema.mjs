@@ -134,6 +134,17 @@ const unexpected = noRls.rows
 if (unexpected.length === 0) ok('RLS: habilitada em todas as tabelas de dados')
 else fail('RLS: tabelas sem RLS', unexpected.join(', '))
 
+// 6.1 grants do app_service em tabelas criadas depois de 0002
+await db.exec('set role app_service')
+try {
+  await db.query('select count(*)::int as c from billing_invoice')
+  await db.query('select count(*)::int as c from finance_entry')
+  ok('grants: app_service acessa tabelas novas')
+} catch (e) {
+  fail('grants: app_service sem acesso', e.message)
+}
+await db.exec('reset role')
+
 // 7. append-only: cliente não pode alterar pesagem
 await asService()
 await db.exec(`

@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 import { asUser, getDb, type Db } from "@/db/pg";
 import { ServiceError } from "@/lib/form";
+import { canResolveConflicts } from "@/lib/rbac";
 import { advanceReportDate, localDateOnly } from "@/lib/report-schedule";
 import { animalLimitReached } from "@/server/services/plan-limits";
 import {
@@ -1586,47 +1587,51 @@ export async function dismissConflict(
   conflictId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const db = getDb();
+    await asUser(userId, async (db) => {
+      const [actor] = await db
+        .select({ role: membership.role })
+        .from(membership)
+        .where(
+          and(
+            eq(membership.userId, userId),
+            eq(membership.orgId, orgId),
+            eq(membership.status, "active"),
+            isNull(membership.deletedAt),
+          ),
+        )
+        .limit(1);
 
-    const [membershipRow] = await db
-      .select({ id: membership.id })
-      .from(membership)
-      .where(
-        and(
-          eq(membership.userId, userId),
-          eq(membership.orgId, orgId),
-          eq(membership.status, "active"),
-        ),
-      )
-      .limit(1);
+      if (!actor || !canResolveConflicts(actor.role)) {
+        throw new ServiceError("Seu perfil não permite descartar conflitos.");
+      }
 
-    if (!membershipRow) {
-      return { ok: false, error: "Sem acesso a esta organização." };
-    }
+      const updated = await db
+        .update(syncConflict)
+        .set({
+          status: "resolved_server",
+          resolution: { dismissed_by_author: true },
+          resolvedBy: userId,
+          resolvedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(syncConflict.id, conflictId),
+            eq(syncConflict.orgId, orgId),
+            eq(syncConflict.status, "pending"),
+          ),
+        )
+        .returning({ id: syncConflict.id });
 
-    const updated = await db
-      .update(syncConflict)
-      .set({
-        status: "resolved_server",
-        resolution: { dismissed_by_author: true },
-        resolvedBy: userId,
-        resolvedAt: new Date(),
-      })
-      .where(
-        and(
-          eq(syncConflict.id, conflictId),
-          eq(syncConflict.orgId, orgId),
-          eq(syncConflict.status, "pending"),
-        ),
-      )
-      .returning({ id: syncConflict.id });
-
-    if (updated.length === 0) {
-      return { ok: false, error: "Conflito não encontrado ou já resolvido." };
-    }
+      if (updated.length === 0) {
+        throw new ServiceError("Conflito não encontrado ou já resolvido.");
+      }
+    });
 
     return { ok: true };
   } catch (error) {
+    if (error instanceof ServiceError) {
+      return { ok: false, error: error.message };
+    }
     console.error("Falha ao descartar conflito:", error);
     return { ok: false, error: "Não foi possível descartar o conflito." };
   }
@@ -2084,25 +2089,32 @@ async function settleFinanceEntry(
   const remembered = await readRemembered(orgId, mutation.client_mutation_id);
   if (remembered) return remembered;
 
-  const updated = await asUser(userId, (db) =>
-    db
+  const updated = await asUser(userId, (db) => {
+    const values: Partial<typeof financeEntry.$inferInsert> = {
+      status: "paid",
+      paidAt: payload.paid_at ?? new Date(),
+      updatedAt: new Date(),
+    };
+    if (Object.prototype.hasOwnProperty.call(payload, "account_id")) {
+      values.accountId = payload.account_id ?? null;
+    }
+
+    return db
       .update(financeEntry)
-      .set({
-        status: "paid",
-        paidAt: payload.paid_at ?? new Date(),
-        accountId: payload.account_id ?? null,
-      })
+      .set(values)
       .where(
         and(
           eq(financeEntry.id, payload.entry_id),
           eq(financeEntry.orgId, orgId),
+          eq(financeEntry.status, "open"),
+          isNull(financeEntry.deletedAt),
         ),
       )
-      .returning({ id: financeEntry.id }),
-  );
+      .returning({ id: financeEntry.id });
+  });
 
   if (updated.length === 0) {
-    return rejected(mutation.client_mutation_id, "NOT_FOUND");
+    return rejected(mutation.client_mutation_id, "NOT_OPEN");
   }
 
   const result: PushItemResult = {
