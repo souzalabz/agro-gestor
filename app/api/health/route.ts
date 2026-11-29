@@ -11,9 +11,32 @@ type HealthResult = {
 };
 
 function errorCode(error: unknown): string {
-  if (error && typeof error === "object" && "code" in error) {
-    return String((error as { code?: unknown }).code ?? "UNKNOWN");
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    if (typeof current === "object" && current !== null) {
+      if ("code" in current) {
+        const code = (current as { code?: unknown }).code;
+        if (code) return String(code);
+      }
+      const message =
+        "message" in current
+          ? String((current as { message?: unknown }).message ?? "")
+          : "";
+      if (message.includes("self-signed certificate")) {
+        return "SELF_SIGNED_CERT_IN_CHAIN";
+      }
+      if (message.includes("password authentication failed")) {
+        return "28P01";
+      }
+      if (message.includes("timeout")) return "TIMEOUT";
+      if (message.includes("ENOTFOUND")) return "ENOTFOUND";
+      if (message.includes("ECONNREFUSED")) return "ECONNREFUSED";
+      current = "cause" in current ? (current as { cause?: unknown }).cause : null;
+      continue;
+    }
+    break;
   }
+  if (error instanceof Error && error.name) return error.name;
   return "UNKNOWN";
 }
 
