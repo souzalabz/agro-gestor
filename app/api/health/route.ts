@@ -8,7 +8,31 @@ type HealthResult = {
   ok: boolean;
   stage: "env" | "database" | "schema" | "role" | "ready";
   code: string;
+  version: number;
+  detail?: string;
 };
+
+type HealthCheck = Omit<HealthResult, "version">;
+
+function sanitizeError(error: unknown): string {
+  const parts: string[] = [];
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth += 1) {
+    if (typeof current === "object" && current !== null) {
+      if ("message" in current) {
+        parts.push(String((current as { message?: unknown }).message ?? ""));
+      }
+      current = "cause" in current ? (current as { cause?: unknown }).cause : null;
+      continue;
+    }
+    break;
+  }
+  return parts
+    .join(" | ")
+    .replace(/postgres(?:ql)?:\/\/\S+/gi, "[url redigida]")
+    .replace(/password=\S+/gi, "password=[redigida]")
+    .slice(0, 300);
+}
 
 function errorCode(error: unknown): string {
   let current: unknown = error;
@@ -40,7 +64,7 @@ function errorCode(error: unknown): string {
   return "UNKNOWN";
 }
 
-async function checkDatabase(): Promise<HealthResult> {
+async function checkDatabase(): Promise<HealthCheck> {
   if (!process.env.DATABASE_URL?.trim()) {
     return { ok: false, stage: "env", code: "MISSING_DATABASE_URL" };
   }
@@ -66,13 +90,19 @@ async function checkDatabase(): Promise<HealthResult> {
     if (code === "42501") {
       return { ok: false, stage: "role", code: "ROLE_CANNOT_LOGIN" };
     }
-    return { ok: false, stage: "database", code };
+    return {
+      ok: false,
+      stage: "database",
+      code,
+      detail: sanitizeError(error) || undefined,
+    };
   }
 }
 
 export async function GET() {
   const result = await checkDatabase();
-  return NextResponse.json(result, {
+  const payload: HealthResult = { version: 3, ...result };
+  return NextResponse.json(payload, {
     status: result.ok ? 200 : 503,
     headers: { "cache-control": "no-store" },
   });
